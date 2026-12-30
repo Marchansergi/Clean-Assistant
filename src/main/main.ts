@@ -1,41 +1,46 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
-import crossSpawn from 'cross-spawn';
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray, type Display } from 'electron';
-import type { AgentEvent, AgentEventMsg, ConfirmRequest, OverlayMsg, ProviderId, RunStateMsg, SecretName, Settings } from '../shared/types';
-import { Desktop } from './desktop';
-import { describeDisplays } from './screen-capture';
-import { installComponent, synthesize, transcribe, voiceStatus } from './voice/manager';
-import { listElevenVoices, synthesizeEleven } from './voice/elevenlabs';
+import type { AgentEvent, AgentEventMsg, ClaudeModel, ConfirmRequest, OverlayMsg, ProviderId, RunStateMsg, SecretName, Settings, UsageInfo } from '../shared/types';
 import type { VoiceComponent } from '../shared/voice';
-import { WinInput } from './input/win-input';
+import { listApiModels } from './agents/anthropic';
+import { capture, claudeStatus, openClaudeLogin } from './agents/claude-account';
+import { ClaudePool } from './agents/claude-session';
 import { Runner } from './agents/runner';
+import { Desktop } from './desktop';
+import { RecipeBook } from './engine/recipes';
+import { NativeHelper, type Rect } from './native/helper';
+import { Notch } from './notch';
+import { describeDisplays } from './screen-capture';
 import { getPublicSettings, getSecret, getSettings, saveSettings, setSecret } from './settings';
-
-// Notch arriba en el centro: pequeño en reposo, más ancho mientras un agente trabaja
-// y desplegado hacia abajo al abrirlo.
-const NOTCH_IDLE = { width: 248, height: 40 };
-const NOTCH_BUSY = { width: 420, height: 40 };
-const EXPANDED = { width: 500, height: 660 };
-
-let widget: BrowserWindow | null = null;
-/** Una capa del cursor por pantalla (id de pantalla → ventana). */
-const overlays = new Map<number, BrowserWindow>();
-let tray: Tray | null = null;
-let expanded = false;
-let activeAgentId: string | null = null;
-let registeredShortcut: string | null = null;
-let registeredTalkShortcut: string | null = null;
-
-const input = new WinInput();
-const pendingConfirms = new Map<string, (ok: boolean) => void>();
+import { listElevenVoices, synthesizeEleven } from './voice/elevenlabs';
+import { installComponent, synthesize, transcribe, voiceStatus } from './voice/manager';
 
 const asset = (...p: string[]) => path.join(__dirname, '..', '..', 'assets', ...p);
 const renderer = (...p: string[]) => path.join(__dirname, '..', 'renderer', ...p);
 
-function sendWidget(channel: string, payload: unknown) {
-  if (widget && !widget.isDestroyed()) widget.webContents.send(channel, payload);
-}
+/** Una capa del cursor por pantalla (id de pantalla → ventana). */
+const overlays = new Map<number, BrowserWindow>();
+let tray: Tray | null = null;
+let activeAgentId: string | null = null;
+let currentTaskId = '';
+let usage: UsageInfo | null = null;
+const shortcuts = new Map<string, string>();
+const pendingConfirms = new Map<string, (ok: boolean) => void>();
+
+const helper = new NativeHelper();
+const recipes = new RecipeBook(path.join(app.getPath('userData'), 'recipes.json'));
+const notch = new Notch({
+  preload: path.join(__dirname, '..', 'preload', 'widget.js'),
+  html: renderer('widget', 'index.html'),
+  icon: asset('icon.png'),
+  // Como la Dynamic Island: si haces clic fuera, la vista decide si se recoge.
+  onBlur: () => {
+    if (!runner.busy) notch.send('widget:blur', null);
+  },
+});
+
+// ---------- capa del cursor ----------
 
 /** Envía un mensaje a la capa de una pantalla, o a todas si no se indica. */
 function sendOverlay(msg: OverlayMsg, displayId?: number) {
@@ -53,80 +58,11 @@ function agentOverlayInfo(agentId: string | null): OverlayMsg | null {
   return agent ? { type: 'agent', agent: { name: agent.name, color: agent.color, mascot: agent.mascot, avatarDataUrl: agent.avatarDataUrl } } : null;
 }
 
-function widgetBounds(isExpanded: boolean) {
-  const wa = screen.getPrimaryDisplay().workArea;
-  const size = isExpanded ? EXPANDED : runner.busy ? NOTCH_BUSY : NOTCH_IDLE;
-  return {
-    x: Math.round(wa.x + (wa.width - size.width) / 2),
-    y: wa.y,
-    width: size.width,
-    height: size.height,
-  };
-}
-
-/**
- * Al abrir, la ventana crece primero y la vista anima el notch hacia abajo.
- * Al cerrar, la vista anima y después pide encoger la ventana ('widget:shrink').
- */
-function setExpanded(v: boolean) {
-  expanded = v;
-  if (v) {
-    widget?.setBounds(widgetBounds(true));
-    widget?.focus();
-  }
-  sendWidget('widget:expanded', v);
-}
-
-function refreshNotchSize() {
-  if (!expanded) widget?.setBounds(widgetBounds(false));
-}
-
-function applyLoginItem(s: Settings) {
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.openAtLogin });
-}
-
 function applyCaptureProtection(s: Settings) {
-  // En Windows 10 2004+ esto excluye la ventana de las capturas (WDA_EXCLUDEFROMCAPTURE),
-  // así el agente no ve su propio cursor ni el teclado digital (que dejan pasar los clics).
-  // El chat sí se ve a propósito: tapa una zona real de la pantalla y el agente debe esquivarla.
+  // En Windows 10 2004+ esto excluye la ventana de las capturas (WDA_EXCLUDEFROMCAPTURE): el agente no ve su
+  // propio cursor, ni el teclado digital, ni el notch, sino lo que hay debajo.
   eachOverlay((w) => w.setContentProtection(s.hideFromCapture));
-}
-
-function createWidget() {
-  widget = new BrowserWindow({
-    ...widgetBounds(false),
-    frame: false,
-    transparent: true,
-    resizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    hasShadow: false,
-    show: false,
-    title: 'Clean Assistant',
-    icon: asset('icon.png'),
-    webPreferences: {
-      preload: path.join(__dirname, '..', 'preload', 'widget.js'),
-      // Para que el sonido del notch suene también si se abre desde la bandeja o por una confirmación.
-      autoplayPolicy: 'no-user-gesture-required',
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-  widget.setAlwaysOnTop(true, 'floating');
-  widget.loadFile(renderer('widget', 'index.html'));
-  widget.once('ready-to-show', () => widget?.showInactive());
-  // Como la Dynamic Island: si haces clic fuera, la vista decide si se recoge.
-  widget.on('blur', () => {
-    if (!runner.busy) sendWidget('widget:blur', null);
-  });
-  widget.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  widget.on('closed', () => (widget = null));
+  notch.win?.setContentProtection(s.hideFromCapture);
 }
 
 function createOverlay(d: Display): BrowserWindow {
@@ -147,6 +83,7 @@ function createOverlay(d: Display): BrowserWindow {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'overlay.js'),
+      backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -154,7 +91,7 @@ function createOverlay(d: Display): BrowserWindow {
   });
   overlay.setIgnoreMouseEvents(true);
   overlay.setAlwaysOnTop(true, 'screen-saver');
-  overlay.loadFile(renderer('overlay', 'index.html'));
+  void overlay.loadFile(renderer('overlay', 'index.html'));
   return overlay;
 }
 
@@ -177,10 +114,12 @@ let displaysTimer: NodeJS.Timeout | undefined;
 function onDisplaysChanged() {
   clearTimeout(displaysTimer);
   displaysTimer = setTimeout(() => {
-    widget?.setBounds(widgetBounds(expanded));
+    notch.relocate();
     createOverlays();
   }, 400);
 }
+
+// ---------- bandeja y atajos ----------
 
 function createTray() {
   const img = nativeImage.createFromPath(asset('icon.png'));
@@ -188,71 +127,66 @@ function createTray() {
   tray.setToolTip('Clean Assistant');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Abrir', click: () => { widget?.show(); setExpanded(true); } },
+      { label: 'Abrir', click: () => notch.setExpanded(true) },
       { label: 'Detener agente', click: () => runner.stop() },
       { type: 'separator' },
       { label: 'Salir', click: () => app.quit() },
     ]),
   );
-  tray.on('click', () => {
-    widget?.show();
-    setExpanded(!expanded);
-  });
+  tray.on('click', () => notch.setExpanded(!notch.expanded));
 }
 
-function registerStopShortcut() {
-  const accel = getSettings().stopShortcut;
+/** Registra (o cambia) un atajo global. Devuelve si Windows lo ha aceptado. */
+function setShortcut(name: string, accel: string, fn: () => void): boolean {
+  const old = shortcuts.get(name);
+  if (old) globalShortcut.unregister(old);
+  shortcuts.delete(name);
+  if (!accel.trim()) return true;
   try {
-    if (globalShortcut.register(accel, () => runner.stop())) registeredShortcut = accel;
+    if (!globalShortcut.register(accel.trim(), fn)) return false;
+    shortcuts.set(name, accel.trim());
+    return true;
   } catch {
-    registeredShortcut = null;
+    return false; // combinación no válida
   }
 }
 
-/** Atajo global para hablar con el agente: siempre activo, aunque la app no tenga el foco. */
-function registerTalkShortcut() {
-  if (registeredTalkShortcut) globalShortcut.unregister(registeredTalkShortcut);
-  registeredTalkShortcut = null;
-  const accel = getSettings().talkShortcut.trim();
-  if (!accel) return;
-  try {
-    if (globalShortcut.register(accel, () => sendWidget('voice:talk', null))) registeredTalkShortcut = accel;
-  } catch {
-    /* atajo no válido: se ignora */
-  }
+/** Atajos siempre activos. Devuelve los que otra app ya tiene cogidos. */
+function registerShortcuts(): string[] {
+  const s = getSettings();
+  const failed: string[] = [];
+  if (!setShortcut('open', s.openShortcut, () => notch.setExpanded(!notch.expanded))) failed.push(s.openShortcut);
+  if (!setShortcut('talk', s.talkShortcut, () => { warm(); notch.send('voice:talk', null); })) failed.push(s.talkShortcut);
+  return failed;
 }
 
-function unregisterStopShortcut() {
-  if (registeredShortcut) globalShortcut.unregister(registeredShortcut);
-  registeredShortcut = null;
-}
+// ---------- agentes ----------
 
 let lastElevenNote = 0;
 /** Aviso breve (como mucho cada 30 s) cuando ElevenLabs falla y se usa la voz local. */
 function noteElevenError(message: string) {
   if (Date.now() - lastElevenNote < 30_000) return;
   lastElevenNote = Date.now();
-  sendWidget('voice:note', `ElevenLabs: ${message} Uso la voz local.`);
+  notch.send('voice:note', `ElevenLabs: ${message} Uso la voz local.`);
 }
 
 function confirm(agentId: string, title: string, detail: string): Promise<boolean> {
   const id = crypto.randomUUID();
-  if (!expanded) setExpanded(true);
   const req: ConfirmRequest = { id, agentId, title, detail };
-  sendWidget('confirm:request', req);
+  notch.send('confirm:request', req);
   return new Promise((resolve) => pendingConfirms.set(id, resolve));
 }
 
 function rejectPendingConfirms() {
   for (const [id, resolve] of pendingConfirms) {
     resolve(false);
-    sendWidget('confirm:cancel', id);
+    notch.send('confirm:cancel', id);
   }
   pendingConfirms.clear();
 }
 
 const desktop = new Desktop({
-  input,
+  helper,
   settings: getSettings,
   overlay: sendOverlay,
   onScreenChange: (from, to) => {
@@ -262,18 +196,47 @@ const desktop = new Desktop({
     if (info) sendOverlay(info, to);
   },
   confirm: (title, detail) => confirm(activeAgentId ?? '', title, detail),
-  onAction: (label, icon) => {
-    if (activeAgentId) sendWidget('agent:event', { agentId: activeAgentId, taskId: '', event: { type: 'action', label, icon } } satisfies AgentEventMsg);
+  onStep: (s) => {
+    if (!activeAgentId) return;
+    notch.send('agent:event', { agentId: activeAgentId, taskId: currentTaskId, event: { type: 'step', ...s } } satisfies AgentEventMsg);
+    if (s.state === 'run') sendOverlay({ type: 'status', text: s.label }, desktop.activeDisplayId);
+  },
+  ownRects: () => notch.rects(),
+  passThrough: (on) => notch.force(on),
+  beforeKeys: async () => {
+    // Si estabas mirando el notch, el teclado vuelve a la app en la que escribe el agente.
+    if (!notch.focused) return;
+    notch.releaseFocus();
+    await desktop.giveFocusBack();
   },
 });
 
+const pool = new ClaudePool(
+  desktop,
+  (u) => {
+    usage = u;
+    notch.send('usage', u);
+  },
+  (models) => rememberModels(models),
+);
+
+function rememberModels(models: ClaudeModel[]) {
+  if (JSON.stringify(models) === JSON.stringify(getSettings().claudeModels)) return;
+  saveSettings({ claudeModels: models });
+  notch.send('settings:changed', getPublicSettings());
+}
+
 const runner = new Runner({
   desktop,
-  emit: (agentId: string, taskId: string, event: AgentEvent) => sendWidget('agent:event', { agentId, taskId, event } satisfies AgentEventMsg),
+  pool,
+  recipes,
+  emit: (agentId: string, taskId: string, event: AgentEvent) => {
+    currentTaskId = taskId;
+    notch.send('agent:event', { agentId, taskId, event } satisfies AgentEventMsg);
+  },
   state: (s: RunStateMsg) => {
     if (s.status === 'stopping') rejectPendingConfirms();
-    sendWidget('run:state', s);
-    refreshNotchSize();
+    notch.send('run:state', s);
   },
   confirm,
   onRunChange: (running, agentId) => {
@@ -285,43 +248,73 @@ const runner = new Runner({
         w.showInactive();
         w.setAlwaysOnTop(true, 'screen-saver');
       });
-      registerStopShortcut();
-      // El chat no debe quedarse con el foco del teclado mientras el agente escribe en otras apps.
-      widget?.setFocusable(false);
-      widget?.blur();
+      setShortcut('stop', getSettings().stopShortcut, () => runner.stop());
+      void helper.watchEscape(true);
+      // El notch no debe quedarse con el foco del teclado mientras el agente escribe en otras apps.
+      notch.releaseFocus();
     } else {
       rejectPendingConfirms();
-      unregisterStopShortcut();
-      widget?.setFocusable(true);
+      setShortcut('stop', '', () => undefined);
+      void helper.watchEscape(false);
       sendOverlay({ type: 'hide' });
       setTimeout(() => {
         if (!runner.busy) eachOverlay((w) => w.hide());
-      }, 900);
+      }, 700);
     }
   },
 });
+helper.onEscape = () => runner.stop();
 
-function checkCli(provider: ProviderId): Promise<{ ok: boolean; message: string }> {
+/** Adelanta trabajo (sesión de Claude, lista de apps) mientras la persona aún está escribiendo o hablando. */
+function warm() {
+  runner.warm(getSettings().activeAgentId).catch(() => undefined); // si falla, lo contará la tarea
+}
+
+async function runTask(agentId: string, text: string) {
+  const task = text.trim();
+  if (!task) return;
+  if (runner.busy) {
+    // Cambio de planes a mitad de tarea: se para lo que estaba haciendo y se empieza lo nuevo.
+    runner.stop();
+    for (let i = 0; i < 100 && runner.busy; i++) await new Promise((r) => setTimeout(r, 50));
+    if (runner.busy) throw new Error('Todavía estoy parando lo anterior. Prueba en un momento.');
+  }
+  const same = (x: string) => x.toLowerCase() !== task.toLowerCase();
+  if (task.length <= 160) saveSettings({ recents: [task, ...getSettings().recents.filter(same)] });
+  notch.send('settings:changed', getPublicSettings());
+  void runner.run(agentId, task);
+}
+
+let loginPoll: NodeJS.Timeout | undefined;
+/** Abre el inicio de sesión y avisa a la vista en cuanto se completa. */
+function login() {
+  openClaudeLogin(getSettings().claudeCliPath);
+  clearInterval(loginPoll);
+  const until = Date.now() + 5 * 60_000;
+  loginPoll = setInterval(() => {
+    void claudeStatus(getSettings().claudeCliPath).then((st) => {
+      if (st.loggedIn) {
+        clearInterval(loginPoll);
+        pool.drop();
+        warm();
+        notch.send('claude:status', st);
+      } else if (Date.now() > until) clearInterval(loginPoll);
+    });
+  }, 3000);
+}
+
+async function checkCli(provider: ProviderId): Promise<{ ok: boolean; message: string }> {
   const s = getSettings();
-  const cmd = provider === 'codex' ? s.codexCliPath || 'codex' : s.claudeCliPath || 'claude';
-  return new Promise((resolve) => {
-    let out = '';
-    const child = crossSpawn(cmd, ['--version'], { windowsHide: true });
-    const timer = setTimeout(() => {
-      child.kill();
-      resolve({ ok: false, message: 'No respondió a tiempo.' });
-    }, 15000);
-    child.stdout?.on('data', (d) => (out += String(d)));
-    child.stderr?.on('data', (d) => (out += String(d)));
-    child.on('error', () => {
-      clearTimeout(timer);
-      resolve({ ok: false, message: `No encuentro "${cmd}".` });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve(code === 0 ? { ok: true, message: out.trim().split('\n')[0] || 'Instalado' } : { ok: false, message: out.trim().slice(0, 300) || `Código ${code}` });
-    });
-  });
+  if (provider !== 'codex') {
+    const st = await claudeStatus(s.claudeCliPath);
+    return { ok: st.installed && st.loggedIn, message: !st.installed ? st.message : st.loggedIn ? st.version : 'Sesión no iniciada' };
+  }
+  const r = await capture(s.codexCliPath || 'codex', ['--version']);
+  return r.code === 0 ? { ok: true, message: r.out.split('\n')[0] || 'Instalado' } : { ok: false, message: r.missing ? 'No encuentro Codex.' : r.out.slice(0, 200) };
+}
+
+function applyLoginItem(s: Settings) {
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.openAtLogin });
 }
 
 function registerIpc() {
@@ -330,7 +323,10 @@ function registerIpc() {
     const s = saveSettings(patch);
     applyCaptureProtection(s);
     applyLoginItem(s);
-    if ('talkShortcut' in patch) registerTalkShortcut();
+    if ('talkShortcut' in patch || 'openShortcut' in patch) {
+      const failed = registerShortcuts();
+      if (failed.length) notch.send('voice:note', `Otra app ya usa el atajo ${failed.join(' y ')}`);
+    }
     return getPublicSettings();
   });
   ipcMain.handle('secret:set', (_e, name: SecretName, value: string) => {
@@ -338,16 +334,19 @@ function registerIpc() {
     setSecret(name, String(value ?? ''));
     return getPublicSettings();
   });
-  ipcMain.handle('task:run', (_e, agentId: string, text: string) => {
-    const task = String(text ?? '').trim();
-    if (!task) return;
-    if (runner.busy) throw new Error('Ya hay un agente trabajando.');
-    void runner.run(agentId, task);
-  });
+  ipcMain.handle('task:run', (_e, agentId: string, text: string) => runTask(String(agentId), String(text ?? '')));
   ipcMain.handle('task:stop', () => runner.stop());
   ipcMain.handle('history:clear', (_e, agentId: string) => runner.clearHistory(agentId));
-  ipcMain.handle('widget:expand', (_e, v: boolean) => setExpanded(!!v));
-  ipcMain.handle('widget:shrink', () => refreshNotchSize());
+  ipcMain.handle('widget:expand', (_e, v: boolean) => notch.setExpanded(!!v));
+  ipcMain.on('widget:rect', (_e, r: Rect) => notch.setHotZone({ x: Number(r.x) || 0, y: Number(r.y) || 0, w: Number(r.w) || 0, h: Number(r.h) || 0 }));
+  ipcMain.on('agent:warm', () => warm());
+  ipcMain.handle('usage:get', () => usage);
+  ipcMain.handle('claude:status', () => claudeStatus(getSettings().claudeCliPath));
+  ipcMain.handle('claude:login', () => login());
+  ipcMain.handle('claude:install', () => shell.openExternal('https://code.claude.com/docs/en/setup'));
+  ipcMain.handle('models:api', () => listApiModels());
+  ipcMain.handle('recipes:count', () => recipes.count());
+  ipcMain.handle('recipes:clear', () => recipes.clear());
   ipcMain.handle('confirm:respond', (_e, id: string, ok: boolean) => {
     const resolve = pendingConfirms.get(id);
     pendingConfirms.delete(id);
@@ -358,7 +357,7 @@ function registerIpc() {
   ipcMain.handle('screens:list', () => describeDisplays());
   ipcMain.handle('voice:status', () => voiceStatus());
   ipcMain.handle('voice:install', async (_e, component: VoiceComponent) => {
-    await installComponent(component, (p) => sendWidget('voice:progress', p));
+    await installComponent(component, (p) => notch.send('voice:progress', p));
     return voiceStatus();
   });
   ipcMain.handle('tts:speak', async (_e, agentId: string, text: string, override?: { voice?: string; speaker?: string; elevenVoiceId?: string }) => {
@@ -401,23 +400,20 @@ function registerIpc() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    widget?.show();
-    setExpanded(true);
-  });
+  app.on('second-instance', () => notch.setExpanded(true));
 
-  app.whenReady().then(() => {
+  void app.whenReady().then(() => {
     app.setAppUserModelId('com.cleanassistant.app');
     registerIpc();
-    createWidget();
-    // Micrófono solo para el chat de la app; ningún otro permiso.
-    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc === widget?.webContents));
-    session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && wc === widget?.webContents);
+    notch.create();
+    // Micrófono solo para la vista del notch; ningún otro permiso.
+    session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && wc === notch.win?.webContents));
+    session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && wc === notch.win?.webContents);
     createOverlays();
     createTray();
-    registerTalkShortcut();
+    registerShortcuts();
     applyLoginItem(getSettings());
-    input.warmUp();
+    if (NativeHelper.supported) void helper.start().then(warm, (e: Error) => notch.send('voice:note', e.message));
     screen.on('display-added', onDisplaysChanged);
     screen.on('display-removed', onDisplaysChanged);
     screen.on('display-metrics-changed', onDisplaysChanged);
@@ -427,6 +423,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     runner.stop();
     globalShortcut.unregisterAll();
-    input.dispose();
+    pool.dispose();
+    helper.dispose();
   });
 }

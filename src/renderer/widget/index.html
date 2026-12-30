@@ -2,77 +2,60 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
   <title>Clean Assistant</title>
   <link rel="stylesheet" href="widget.css">
 </head>
 <body>
-  <div id="notch" class="notch">
-    <!-- Barra del notch (visible recogido) -->
-    <div class="bar" id="bar" title="Abrir">
-      <span class="bar-avatar" id="barAvatar"></span>
-      <span class="bar-text">
-        <span class="bar-name" id="barName">Clau</span>
-        <span class="bar-status" id="barStatus"></span>
-      </span>
-      <span class="bar-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <button class="bar-stop" id="barStop" title="Detener">■</button>
+  <div id="notch" class="notch" data-mode="idle">
+    <!-- Recogido: en reposo, trabajando o escuchando -->
+    <div class="bar" id="bar">
+      <span class="avatar bar-avatar" id="barAvatar"></span>
+      <span class="bar-main"><span class="bar-text" id="barText"></span></span>
+      <span class="bar-side" id="barSide"></span>
+      <span class="wave" id="barWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <button class="round stop" id="barStop" title="Detener (doble Esc)"></button>
     </div>
 
-    <!-- Panel desplegado -->
+    <!-- Aviso al terminar -->
+    <div class="toast" id="toast" role="status"></div>
+
+    <!-- Permiso -->
+    <div class="ask" id="ask" role="alertdialog" aria-labelledby="askTitle">
+      <div class="ask-head"><span class="avatar" id="askAvatar"></span><div><div class="ask-title" id="askTitle"></div><div class="ask-sub" id="askSub"></div></div></div>
+      <pre class="ask-detail" id="askDetail"></pre>
+      <div class="ask-actions">
+        <button class="btn ghost" id="askNo">No</button>
+        <button class="btn primary" id="askYes">Sí, adelante</button>
+      </div>
+    </div>
+
+    <!-- Desplegado -->
     <main class="panel" id="panel">
       <header class="top">
-        <div class="hero-avatar" id="heroAvatar"></div>
-        <div class="hero-text">
-          <div class="hero-line">
-            <span class="hero-name" id="heroName">Clau</span>
-            <select class="model-select" id="modelSelect" title="Modelo"></select>
-          </div>
-          <div class="hero-status" id="heroStatus"><span class="dot"></span><span class="label">Lista</span></div>
-        </div>
-        <div class="top-actions">
-          <button class="icon-btn" id="menuBtn" title="Menú">⋯</button>
-          <button class="icon-btn" id="minBtn" title="Recoger">⌃</button>
-        </div>
-        <div class="menu hidden" id="menu">
-          <button data-menu="new">Nueva conversación</button>
-          <button data-menu="agents">Mis agentes</button>
-          <button data-menu="settings">Ajustes</button>
-          <hr>
-          <button data-menu="quit" class="danger-text">Salir</button>
-        </div>
+        <div class="agents" id="agents" role="tablist"></div>
+        <span class="grow"></span>
+        <button class="pill model-pill" id="modelBtn" title="Cambiar de modelo"></button>
+        <button class="round" id="newBtn" title="Nueva conversación"></button>
+        <button class="round" id="gearBtn" title="Ajustes"></button>
+        <button class="round" id="closeBtn" title="Recoger (Esc)"></button>
       </header>
 
-      <nav class="agent-switch" id="agentSwitch"></nav>
+      <section class="sheet hidden" id="models"></section>
 
-      <section class="view" id="viewChat">
-        <div class="messages" id="messages"></div>
-        <div class="confirm hidden" id="confirm">
-          <div class="confirm-title" id="confirmTitle"></div>
-          <pre class="confirm-detail" id="confirmDetail"></pre>
-          <div class="confirm-actions">
-            <button class="btn ghost" id="confirmNo">No</button>
-            <button class="btn primary" id="confirmYes">Permitir</button>
-          </div>
+      <section class="home" id="home">
+        <div class="composer" id="composer">
+          <textarea id="prompt" rows="1" spellcheck="false"></textarea>
+          <button class="round mic" id="micBtn"></button>
+          <button class="round send" id="sendBtn" title="Enviar (Enter)"></button>
+          <button class="round stop" id="stopBtn" title="Detener (doble Esc)"></button>
         </div>
-        <footer class="composer" id="composer">
-          <textarea id="prompt" rows="1" placeholder="Dime qué hago en tu ordenador…"></textarea>
-          <button class="mic" id="micBtn" title="Hablar (Ctrl+Alt+Espacio)">
-            <svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15Z" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
-          </button>
-          <button class="send" id="sendBtn" title="Enviar">↑</button>
-          <button class="stop hidden" id="stopBtn" title="Detener">■ <span id="stopLabel">Detener</span></button>
-        </footer>
+        <div class="feed" id="feed"></div>
       </section>
 
-      <section class="view panel-view hidden" id="viewAgents">
-        <div class="panel-head"><button class="icon-btn back" data-back>←</button><h2>Mis agentes</h2></div>
-        <div class="panel-body" id="agentsBody"></div>
-      </section>
-
-      <section class="view panel-view hidden" id="viewSettings">
-        <div class="panel-head"><button class="icon-btn back" data-back>←</button><h2>Ajustes</h2></div>
-        <div class="panel-body" id="settingsBody"></div>
+      <section class="page hidden" id="page">
+        <div class="page-head"><button class="round" id="backBtn" title="Volver"></button><h2 id="pageTitle"></h2><nav class="tabs" id="tabs"></nav></div>
+        <div class="page-body" id="pageBody"></div>
       </section>
     </main>
   </div>

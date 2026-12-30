@@ -1,8 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { DEFAULT_MODELS } from '../../shared/defaults';
-import { DeniedError, StopError, parseModifiers, type Action, type ActionResult } from '../desktop';
+import type { ClaudeModel } from '../../shared/types';
+import { DeniedError, Plan, StopError, parseModifiers, type Action, type ActionResult, type PlanResult } from '../desktop';
+import { PartialSteps } from '../engine/partial';
 import { getSecret } from '../settings';
-import { SWITCH_SCREEN_TOOL, systemPrompt, taskPrompt, type RunContext } from './context';
+import { taskPrompt, type RunContext } from './context';
+import { PC_TOOL, parsePcArgs } from './tool';
 
 type Input = Record<string, unknown>;
 
@@ -66,23 +69,34 @@ function toContent(r: ActionResult): Anthropic.ToolResultBlockParam['content'] {
   return content.length ? content : [{ type: 'text', text: 'OK' }];
 }
 
-export async function runAnthropic(ctx: RunContext): Promise<string> {
+/** Plan que se va ejecutando mientras el modelo lo escribe. */
+interface Live {
+  plan: Plan;
+  partial: PartialSteps;
+  pushed: number;
+  see: { value: ReturnType<typeof parsePcArgs>['see'] };
+  result: Promise<PlanResult> | null;
+}
+
+export async function runAnthropic(ctx: RunContext, system: string): Promise<string> {
   const apiKey = getSecret('anthropic');
   if (!apiKey) throw new Error('Falta la API key de Anthropic. Añádela en Ajustes.');
   const client = new Anthropic({ apiKey });
   const model = ctx.agent.model || DEFAULT_MODELS.anthropic;
 
-  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: taskPrompt(ctx.task, ctx.history) }];
+  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: taskPrompt(ctx, ctx.history) }];
   let lastText = '';
-  const system = systemPrompt(ctx.agent, ctx.settings, ctx.screens);
-  const tools: NonNullable<Anthropic.MessageCreateParams['tools']> = [{ type: 'computer_toolset_20260801' }];
-  // El toolset puede convivir con herramientas propias (solo no con una llamada "computer").
-  if (ctx.screens.length > 1) {
-    tools.push({ name: SWITCH_SCREEN_TOOL.name, description: SWITCH_SCREEN_TOOL.description, input_schema: SWITCH_SCREEN_TOOL.schema, strict: true });
-  }
+  // El plan de pasos es lo rápido; el "computer use" nativo queda para cuando haga falta apuntar a ojo.
+  const tools: NonNullable<Anthropic.MessageCreateParams['tools']> = [
+    { name: PC_TOOL.name, description: PC_TOOL.description, input_schema: PC_TOOL.schema, eager_input_streaming: true },
+    { type: 'computer_toolset_20260801' },
+  ];
 
-  for (let step = 1; step <= ctx.settings.maxSteps; step++) {
+  for (let step = 1; ; step++) {
     ctx.onStep(step);
+    if (ctx.signal.aborted) throw new StopError();
+    const live = new Map<string, Live>();
+    const order: string[] = [];
     const stream = client.messages.stream(
       {
         model,
@@ -92,18 +106,36 @@ export async function runAnthropic(ctx: RunContext): Promise<string> {
         tools,
         thinking: { type: 'adaptive', display: 'summarized' },
         output_config: { effort: ctx.agent.effort },
-        // Las capturas se reenvían en cada turno: la caché abarata mucho el bucle.
         cache_control: { type: 'ephemeral' },
       },
       { signal: ctx.signal },
     );
     stream.on('thinking', (delta) => ctx.emit({ type: 'thinking', text: delta }));
     stream.on('text', (delta) => ctx.emit({ type: 'text', text: delta }));
+    stream.on('streamEvent', (e) => {
+      if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') {
+        order.push(e.content_block.id);
+        if (e.content_block.name === PC_TOOL.name && !e.content_block.toolset_name) {
+          live.set(e.content_block.id, { plan: new Plan(), partial: new PartialSteps(), pushed: 0, see: { value: 'auto' }, result: null });
+        }
+      } else if (e.type === 'content_block_delta' && e.delta.type === 'input_json_delta') {
+        // Solo se adelanta la primera herramienta del turno: las demás dependen de cómo acabe.
+        const lp = order.length === 1 ? live.get(order[0]) : undefined;
+        if (!lp || !ctx.desktop.eager) return;
+        for (const s of lp.partial.push(e.delta.partial_json)) {
+          lp.plan.push(s);
+          lp.pushed++;
+          lp.result ??= ctx.desktop.run(lp.plan, () => lp.see.value);
+        }
+        lp.result?.catch(() => undefined);
+      }
+    });
 
     let msg: Anthropic.Message;
     try {
       msg = await stream.finalMessage();
     } catch (e) {
+      for (const lp of live.values()) lp.plan.close();
       if (ctx.signal.aborted) throw new StopError();
       throw explain(e);
     }
@@ -112,58 +144,55 @@ export async function runAnthropic(ctx: RunContext): Promise<string> {
     const text = msg.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('\n').trim();
     if (text) lastText = text;
 
-    if (msg.stop_reason === 'refusal') {
-      throw new Error(`Claude ha rechazado continuar con esta petición${msg.stop_details?.explanation ? `: ${msg.stop_details.explanation}` : '.'}`);
-    }
-    if (msg.stop_reason === 'max_tokens') {
-      ctx.emit({ type: 'info', text: 'La respuesta se cortó por longitud; sigo.' });
-    }
-
-    const uses = msg.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-    if (uses.length === 0) {
+    if (msg.stop_reason !== 'tool_use') {
+      for (const lp of live.values()) lp.plan.close();
+      if (msg.stop_reason === 'refusal') throw new Error(`Claude ha rechazado continuar con esta petición${msg.stop_details?.explanation ? `: ${msg.stop_details.explanation}` : '.'}`);
+      if (msg.stop_reason === 'max_tokens') throw new Error('La respuesta del modelo se ha cortado por longitud. Prueba a dividir la tarea.');
       if (msg.stop_reason === 'pause_turn') continue;
-      return lastText || 'Hecho.';
+      return lastText;
     }
 
     // Las acciones de un mismo turno se ejecutan en orden y se para en el primer fallo.
+    const uses = msg.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     const results: Anthropic.ToolResultBlockParam[] = [];
     let failed = false;
     for (const use of uses) {
       const base = { type: 'tool_result' as const, tool_use_id: use.id, toolset_name: use.toolset_name ?? undefined };
       if (failed) {
+        live.get(use.id)?.plan.close();
         results.push({ ...base, is_error: true, content: 'Not executed: an earlier computer action in this turn failed.' });
         continue;
       }
-      const input = (use.input ?? {}) as Input;
-      let action: Action;
-      if (use.toolset_name === 'computer') {
-        action = toAction(use.name, input);
-      } else if (use.name === SWITCH_SCREEN_TOOL.name && !use.toolset_name) {
-        action = { kind: 'switch_screen', screen: num(input.screen) ?? 0 };
-      } else {
-        results.push({ ...base, is_error: true, content: `Herramienta desconocida: ${use.name}` });
-        failed = true;
-        continue;
-      }
       try {
-        const r = await ctx.desktop.perform(action);
-        results.push({ ...base, content: toContent(r) });
+        if (use.toolset_name === 'computer') {
+          results.push({ ...base, content: toContent(await ctx.desktop.perform(toAction(use.name, (use.input ?? {}) as Input))) });
+        } else if (use.name === PC_TOOL.name) {
+          const args = parsePcArgs(use.input);
+          const lp = live.get(use.id) ?? { plan: new Plan(), partial: new PartialSteps(), pushed: 0, see: { value: args.see }, result: null };
+          lp.see.value = args.see;
+          for (const s of args.steps.slice(lp.pushed)) lp.plan.push(s);
+          lp.plan.close();
+          const r = await (lp.result ?? ctx.desktop.run(lp.plan, () => lp.see.value));
+          results.push({ ...base, is_error: r.isError || undefined, content: toContent(r) });
+          failed = r.isError;
+        } else {
+          throw new Error(`Herramienta desconocida: ${use.name}`);
+        }
       } catch (e) {
         if (e instanceof StopError) throw e;
         failed = true;
-        const denied = e instanceof DeniedError;
         results.push({
           ...base,
           is_error: true,
-          content: denied
+          content: e instanceof DeniedError
             ? 'El usuario ha rechazado esta acción. No la repitas; pregunta qué prefiere hacer.'
             : `Error: ${(e as Error).message}`,
         });
       }
     }
-    // Si el lote no terminó con una captura, adjuntamos una para que el modelo vea el resultado.
+    // Si el turno acabó con una acción suelta, se añade una captura para que vea el resultado.
     const lastUse = uses[uses.length - 1];
-    if (!failed && !['screenshot', 'zoom', SWITCH_SCREEN_TOOL.name].includes(lastUse.name)) {
+    if (!failed && lastUse.toolset_name === 'computer' && !['screenshot', 'zoom'].includes(lastUse.name)) {
       const shot = await ctx.desktop.screenshot();
       const last = results[results.length - 1];
       const content = Array.isArray(last.content) ? last.content : [];
@@ -171,7 +200,20 @@ export async function runAnthropic(ctx: RunContext): Promise<string> {
     }
     messages.push({ role: 'user', content: results });
   }
-  throw new Error(`He llegado al límite de ${ctx.settings.maxSteps} pasos sin terminar. Puedes subirlo en Ajustes.`);
+}
+
+/** Modelos que ofrece tu cuenta de la API, del más nuevo al más antiguo. */
+export async function listApiModels(): Promise<ClaudeModel[]> {
+  const apiKey = getSecret('anthropic');
+  if (!apiKey) return [];
+  const out: ClaudeModel[] = [];
+  const seen = new Set<string>();
+  for await (const m of new Anthropic({ apiKey }).models.list()) {
+    const family = /opus|sonnet|haiku|fable/.exec(m.id)?.[0] ?? m.id;
+    out.push({ value: m.id, id: m.id, name: m.display_name.replace(/^Claude\s+/, ''), description: '', older: seen.has(family), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] });
+    seen.add(family);
+  }
+  return out;
 }
 
 function explain(e: unknown): Error {

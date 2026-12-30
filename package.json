@@ -1,7 +1,7 @@
 {
   "name": "clean-assistant",
   "productName": "Clean Assistant",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Mini agentes de escritorio (Claude y ChatGPT) que usan tu ordenador con un cursor propio.",
   "main": "dist/main/main.js",
   "private": true,
@@ -9,7 +9,8 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "node scripts/build-helper.mjs && npm run build && electron-builder --win",
+    "test": "node scripts/test.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
@@ -72,6 +73,15 @@
       "es",
       "es-419",
       "en-US"
+    ],
+    "extraResources": [
+      {
+        "from": "build/native",
+        "to": "native",
+        "filter": [
+          "*.exe"
+        ]
+      }
     ]
   },
   "author": "Clean Assistant"

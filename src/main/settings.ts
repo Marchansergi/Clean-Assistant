@@ -24,10 +24,21 @@ function writeJson(file: string, data: unknown) {
 
 let cache: Settings | null = null;
 
+/** Pasa los ajustes de versiones anteriores a los nuevos valores rápidos, sin tocar lo que elegiste tú. */
+function migrate(s: Settings, stored: Partial<Settings>): Settings {
+  if (s.version >= 2) return s;
+  // Antes estos eran los valores de fábrica; el modo "inteligente" sustituye a "no preguntar nunca".
+  if (stored.confirmMode === 'never') s.confirmMode = 'smart';
+  if (stored.captureMaxEdge === 1568) s.captureMaxEdge = DEFAULT_SETTINGS.captureMaxEdge;
+  s.agents = (s.agents ?? []).map((a) => ({ ...a, effort: a.effort === 'medium' ? 'low' : a.effort }));
+  s.version = 2;
+  return s;
+}
+
 export function getSettings(): Settings {
   if (!cache) {
     const stored = readJson<Settings>(settingsFile());
-    cache = { ...DEFAULT_SETTINGS, ...stored };
+    cache = migrate({ ...DEFAULT_SETTINGS, version: Object.keys(stored).length ? 1 : DEFAULT_SETTINGS.version, ...stored }, stored);
     if (!Array.isArray(cache.agents) || cache.agents.length === 0) cache.agents = DEFAULT_SETTINGS.agents;
     if (!cache.agents.some((a) => a.id === cache!.activeAgentId)) cache.activeAgentId = cache.agents[0].id;
   }
@@ -40,12 +51,11 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   if (!next.agents.some((a) => a.id === next.activeAgentId)) next.activeAgentId = next.agents[0].id;
   next.maxSteps = clamp(next.maxSteps, 1, 500);
   next.captureMaxEdge = clamp(next.captureMaxEdge, 640, 2000);
-  next.settleMs = clamp(next.settleMs, 0, 5000);
-  next.cursorAnimMs = clamp(next.cursorAnimMs, 0, 3000);
-  next.typingDelayMs = clamp(next.typingDelayMs, 0, 200);
   next.soundVolume = clamp(next.soundVolume, 0, 100);
   next.ttsVolume = clamp(next.ttsVolume, 0, 100);
   next.ttsRate = Math.min(2, Math.max(0.5, Number(next.ttsRate) || 1));
+  next.recents = next.recents.slice(0, 12);
+  next.favorites = next.favorites.slice(0, 12);
   cache = next;
   writeJson(settingsFile(), next);
   return next;

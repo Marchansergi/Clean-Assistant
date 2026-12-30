@@ -7,9 +7,10 @@ import type {
   Tool,
 } from 'openai/resources/responses/responses';
 import { DEFAULT_MODELS } from '../../shared/defaults';
-import { DeniedError, StopError, type Action } from '../desktop';
+import { DeniedError, Plan, StopError, type Action } from '../desktop';
 import { getSecret } from '../settings';
-import { SWITCH_SCREEN_TOOL, systemPrompt, taskPrompt, type RunContext } from './context';
+import { taskPrompt, type RunContext } from './context';
+import { PC_TOOL, parsePcArgs } from './tool';
 
 type AnyAction = ComputerAction | NonNullable<ResponseComputerToolCall['action']>;
 
@@ -39,22 +40,21 @@ function toAction(a: AnyAction): Action {
   }
 }
 
-export async function runOpenAI(ctx: RunContext): Promise<string> {
+export async function runOpenAI(ctx: RunContext, instructions: string): Promise<string> {
   const apiKey = getSecret('openai');
   if (!apiKey) throw new Error('Falta la API key de OpenAI. Añádela en Ajustes.');
   const client = new OpenAI({ apiKey });
   const model = ctx.agent.model || DEFAULT_MODELS.openai;
-  const instructions = systemPrompt(ctx.agent, ctx.settings, ctx.screens);
-  const tools: Tool[] = [{ type: 'computer' }];
-  if (ctx.screens.length > 1) {
-    tools.push({ type: 'function', name: SWITCH_SCREEN_TOOL.name, description: SWITCH_SCREEN_TOOL.description, parameters: SWITCH_SCREEN_TOOL.schema, strict: true });
-  }
+  const tools: Tool[] = [
+    { type: 'function', name: PC_TOOL.name, description: PC_TOOL.description, parameters: PC_TOOL.schema, strict: false },
+    { type: 'computer' },
+  ];
 
   let previousId: string | undefined;
-  let input: ResponseInputItem[] = [{ role: 'user', content: taskPrompt(ctx.task, ctx.history) }];
+  let input: ResponseInputItem[] = [{ role: 'user', content: taskPrompt(ctx, ctx.history) }];
   let lastText = '';
 
-  for (let step = 1; step <= ctx.settings.maxSteps; step++) {
+  for (let step = 1; ; step++) {
     ctx.onStep(step);
     let resp: OpenAI.Responses.Response;
     try {
@@ -97,14 +97,19 @@ export async function runOpenAI(ctx: RunContext): Promise<string> {
 
     input = [];
     for (const fn of fnCalls) {
-      let output: string;
-      if (fn.name !== SWITCH_SCREEN_TOOL.name) {
+      let output: Extract<ResponseInputItem, { type: 'function_call_output' }>['output'];
+      if (fn.name !== PC_TOOL.name) {
         output = `Herramienta desconocida: ${fn.name}`;
       } else {
         try {
-          const args = JSON.parse(fn.arguments || '{}') as { screen?: unknown };
-          const r = await ctx.desktop.perform({ kind: 'switch_screen', screen: Number(args.screen) });
-          output = `${r.text ?? 'OK'} Haz una captura para verla.`;
+          const args = parsePcArgs(JSON.parse(fn.arguments || '{}'));
+          const plan = new Plan();
+          args.steps.forEach((l) => plan.push(l));
+          plan.close();
+          const r = await ctx.desktop.run(plan, () => args.see);
+          output = r.image
+            ? [{ type: 'input_text', text: r.text }, { type: 'input_image', detail: 'auto', image_url: `data:${r.image.mediaType};base64,${r.image.base64}` }]
+            : r.text;
         } catch (e) {
           if (e instanceof StopError || e instanceof DeniedError) throw e;
           output = `Error: ${(e as Error).message}`;
@@ -132,7 +137,6 @@ export async function runOpenAI(ctx: RunContext): Promise<string> {
       });
     }
   }
-  throw new Error(`He llegado al límite de ${ctx.settings.maxSteps} pasos sin terminar. Puedes subirlo en Ajustes.`);
 }
 
 function explain(e: unknown): Error {

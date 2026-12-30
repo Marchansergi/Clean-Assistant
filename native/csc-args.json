@@ -1,0 +1,5 @@
+{
+  "exe": "CleanAssistantHelper.exe",
+  "flags": ["/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001"],
+  "refs": ["System.dll", "System.Core.dll", "System.Drawing.dll", "System.Web.Extensions.dll", "Microsoft.CSharp.dll", "WindowsBase.dll", "UIAutomationClient.dll", "UIAutomationTypes.dll"]
+}

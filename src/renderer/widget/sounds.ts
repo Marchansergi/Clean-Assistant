@@ -23,8 +23,8 @@ function blip(ac: AudioContext, out: AudioNode, at: number, from: number, to: nu
   osc.stop(at + dur + 0.02);
 }
 
-/** Abrir: dos notas que suben, como una burbuja. Cerrar: una nota que baja, más discreta. */
-export function playNotchSound(kind: 'open' | 'close', volume: number) {
+/** Abrir: dos notas que suben. Cerrar: una que baja. Terminar: un acorde breve. Error: dos notas graves. */
+export function playSound(kind: 'open' | 'close' | 'done' | 'error', volume: number) {
   if (volume <= 0) return;
   try {
     const ac = audio();
@@ -39,6 +39,13 @@ export function playNotchSound(kind: 'open' | 'close', volume: number) {
       blip(ac, master, now, 520, 780, 0.16, 0.32, 'sine');
       blip(ac, master, now + 0.065, 780, 1170, 0.22, 0.22, 'sine');
       blip(ac, master, now + 0.065, 1560, 2340, 0.12, 0.05, 'triangle');
+    } else if (kind === 'done') {
+      blip(ac, master, now, 660, 662, 0.16, 0.2, 'sine');
+      blip(ac, master, now + 0.08, 880, 882, 0.18, 0.2, 'sine');
+      blip(ac, master, now + 0.16, 1320, 1323, 0.34, 0.16, 'sine');
+    } else if (kind === 'error') {
+      blip(ac, master, now, 330, 300, 0.18, 0.24, 'sine');
+      blip(ac, master, now + 0.14, 262, 230, 0.26, 0.22, 'sine');
     } else {
       blip(ac, master, now, 900, 540, 0.17, 0.26, 'sine');
       blip(ac, master, now + 0.05, 600, 400, 0.16, 0.14, 'sine');

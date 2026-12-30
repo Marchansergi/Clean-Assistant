@@ -1,6 +1,6 @@
-// Servidor MCP mínimo por stdio que lanzan Claude Code / Codex CLI.
+// Servidor MCP mínimo por stdio que lanza Codex CLI.
 // No toca el ordenador: reenvía cada llamada a la app por HTTP local (127.0.0.1 + token).
-import { BRIDGE_TOOLS } from '../shared/bridge-tools';
+import { PC_TOOL } from '../main/agents/tool';
 
 const PORT = process.env.CA_BRIDGE_PORT;
 const TOKEN = process.env.CA_BRIDGE_TOKEN;
@@ -41,7 +41,7 @@ async function handle(msg: Json) {
       case 'ping':
         return send({ jsonrpc: '2.0', id, result: {} });
       case 'tools/list':
-        return send({ jsonrpc: '2.0', id, result: { tools: BRIDGE_TOOLS } });
+        return send({ jsonrpc: '2.0', id, result: { tools: [{ name: PC_TOOL.name, description: PC_TOOL.description, inputSchema: PC_TOOL.schema }] } });
       case 'tools/call': {
         const result = await callApp(params.name as string, params.arguments ?? {});
         return send({ jsonrpc: '2.0', id, result });

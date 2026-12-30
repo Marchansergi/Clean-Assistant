@@ -1,4 +1,5 @@
-import { desktopCapturer, screen, type Display, type NativeImage } from 'electron';
+import { screen, type Display } from 'electron';
+import type { NativeHelper, Rect } from './native/helper';
 
 /**
  * Geometría de una pantalla. Hay tres espacios de coordenadas:
@@ -106,48 +107,28 @@ export interface Shot {
   height: number;
 }
 
-async function captureFull(g: Geometry): Promise<NativeImage> {
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: g.physW, height: g.physH },
+export const screenRect = (g: Geometry): Rect => ({ x: g.physX, y: g.physY, w: g.physW, h: g.physH });
+
+/** Índice de la pantalla que contiene un punto físico (0 = principal si no cae en ninguna). */
+export function displayIndexAt(x: number, y: number): number {
+  const i = listDisplays().findIndex((d) => {
+    const r = physRect(d);
+    return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
   });
-  const src = sources.find((s) => s.display_id === String(g.displayId)) ?? sources[g.index] ?? sources[0];
-  if (!src || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
-  return src.thumbnail;
+  return Math.max(0, i);
 }
 
-function encode(img: NativeImage): Shot {
-  const size = img.getSize();
-  return {
-    base64: img.toJPEG(82).toString('base64'),
-    mediaType: 'image/jpeg',
-    width: size.width,
-    height: size.height,
-  };
-}
-
-export async function screenshot(g: Geometry): Promise<Shot> {
-  const full = await captureFull(g);
-  const size = full.getSize();
-  const needsResize = size.width !== g.shotW || size.height !== g.shotH;
-  return encode(needsResize ? full.resize({ width: g.shotW, height: g.shotH, quality: 'best' }) : full);
+export async function screenshot(helper: NativeHelper, g: Geometry): Promise<Shot> {
+  return { base64: await helper.shot(screenRect(g), g.shotW, g.shotH), mediaType: 'image/jpeg', width: g.shotW, height: g.shotH };
 }
 
 /** Recorte ampliado de una región (en coordenadas de modelo), escalado al tamaño de una captura normal. */
-export async function zoom(g: Geometry, region: [number, number, number, number]): Promise<Shot> {
-  let full = await captureFull(g);
-  const size = full.getSize();
-  if (size.width !== g.physW || size.height !== g.physH) full = full.resize({ width: g.physW, height: g.physH, quality: 'best' });
+export async function zoom(helper: NativeHelper, g: Geometry, region: [number, number, number, number]): Promise<Shot> {
   const a = modelToPhys(g, Math.min(region[0], region[2]), Math.min(region[1], region[3]));
   const b = modelToPhys(g, Math.max(region[0], region[2]), Math.max(region[1], region[3]));
-  // El recorte es sobre la imagen de esta pantalla: coordenadas relativas a su origen.
-  const rect = { x: a.x - g.physX, y: a.y - g.physY, width: Math.max(8, b.x - a.x), height: Math.max(8, b.y - a.y) };
-  const crop = full.crop(rect);
-  const fit = Math.min(g.shotW / rect.width, g.shotH / rect.height);
-  const img = crop.resize({
-    width: Math.max(1, Math.round(rect.width * fit)),
-    height: Math.max(1, Math.round(rect.height * fit)),
-    quality: 'best',
-  });
-  return encode(img);
+  const r = { x: a.x, y: a.y, w: Math.max(8, b.x - a.x), h: Math.max(8, b.y - a.y) };
+  const fit = Math.min(g.shotW / r.w, g.shotH / r.h);
+  const width = Math.max(1, Math.round(r.w * fit));
+  const height = Math.max(1, Math.round(r.h * fit));
+  return { base64: await helper.shot(r, width, height, 85), mediaType: 'image/jpeg', width, height };
 }

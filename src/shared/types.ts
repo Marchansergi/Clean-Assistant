@@ -3,7 +3,12 @@
 export type ProviderId = 'anthropic' | 'openai' | 'claude-code' | 'codex';
 export type MascotId = 'claude' | 'chatgpt';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type ConfirmMode = 'never' | 'keyboard' | 'always';
+/** smart = solo antes de pagar, borrar, enviar o publicar. */
+export type ConfirmMode = 'never' | 'smart' | 'keyboard' | 'always';
+/** Ritmo visual del cursor y del teclado del agente. */
+export type Speed = 'turbo' | 'normal' | 'cine';
+export type StepIcon = 'open' | 'window' | 'click' | 'type' | 'scroll' | 'wait' | 'look';
+export type StepState = 'run' | 'ok' | 'fail';
 
 export interface AgentProfile {
   id: string;
@@ -16,6 +21,7 @@ export interface AgentProfile {
   mascot: MascotId;
   /** Imagen propia opcional (data URL) que sustituye a la mascota. */
   avatarDataUrl?: string;
+  /** low = lo más rápido. */
   effort: Effort;
   extraInstructions: string;
   /** Voz de Piper (id del catálogo). Vacío = la primera instalada. */
@@ -36,17 +42,13 @@ export interface Settings {
   maxSteps: number;
   /** Devuelve tu ratón a donde estaba después de cada acción del agente. */
   returnCursor: boolean;
-  /** Duración de la animación del cursor del agente (ms). */
-  cursorAnimMs: number;
+  speed: Speed;
   showKeyboard: boolean;
   /** Oculta la capa del cursor y del teclado digital de las capturas que ve el agente. */
   hideFromCapture: boolean;
   stopShortcut: string;
   /** Lado mayor máximo de las capturas enviadas al modelo (px). */
   captureMaxEdge: number;
-  /** Espera tras cada acción antes de capturar (ms). */
-  settleMs: number;
-  typingDelayMs: number;
   claudeCliPath: string;
   codexCliPath: string;
   /** Abrir la app al iniciar sesión en Windows. */
@@ -76,6 +78,53 @@ export interface Settings {
   voiceAutoSend: boolean;
   /** Micrófono elegido (vacío = el predeterminado de Windows). */
   micDeviceId: string;
+  /** Atajo global para abrir el notch y escribir. */
+  openShortcut: string;
+  /** Órdenes sencillas ("abre Spotify", "siguiente canción") sin pasar por la IA. */
+  instant: boolean;
+  /** Recordar los pasos que funcionaron para repetirlos más rápido. */
+  learn: boolean;
+  /** Esconder el notch cuando no se usa (vuelve al acercar el ratón arriba). */
+  autoHide: boolean;
+  /** Últimas peticiones y las que has fijado, para repetirlas con un clic. */
+  recents: string[];
+  favorites: string[];
+  /** Modelos que ofrece tu suscripción, tal como los da Claude Code (se refresca solo). */
+  claudeModels: ClaudeModel[];
+  /** La persona ya ha pasado por la bienvenida. */
+  welcomed: boolean;
+  version: number;
+}
+
+/** Un modelo disponible en la suscripción de Claude. */
+export interface ClaudeModel {
+  /** Lo que se le pasa a Claude Code ("opus", "claude-opus-5-5"…). */
+  value: string;
+  /** Identificador exacto al que corresponde ahora mismo. */
+  id: string;
+  name: string;
+  description: string;
+  /** Generación anterior, todavía disponible. */
+  older: boolean;
+  efforts: string[];
+}
+
+/** Uso de la suscripción: 0..1 de cada ventana de límite. */
+export interface UsageInfo {
+  status: string;
+  fiveHour: { used: number; resetsAt: number } | null;
+  week: { used: number; resetsAt: number } | null;
+  /** Se están gastando créditos de uso aparte de la suscripción. */
+  credits: boolean;
+}
+
+/** Estado de Claude Code en este PC. */
+export interface ClaudeStatus {
+  installed: boolean;
+  loggedIn: boolean;
+  version: string;
+  plan: string;
+  message: string;
 }
 
 /** Lo que ve la vista: los ajustes más si hay claves guardadas (nunca las claves). */
@@ -94,10 +143,10 @@ export type AgentEvent =
   | { type: 'user'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'text'; text: string }
-  | { type: 'action'; label: string; icon: string }
+  | { type: 'step'; id: number; label: string; icon: StepIcon; state: StepState; ms?: number }
   | { type: 'info'; text: string }
-  | { type: 'error'; text: string }
-  | { type: 'done'; text: string };
+  | { type: 'error'; text: string; action?: 'login' | 'install' | 'settings' }
+  | { type: 'done'; text: string; ms: number; calls: number; instant?: boolean };
 
 export interface RunStateMsg {
   status: RunStatus;
@@ -133,7 +182,7 @@ export type OverlayMsg =
   | { type: 'click'; button: 'left' | 'right' | 'middle'; count: number }
   | { type: 'drag'; active: boolean }
   | { type: 'scroll'; direction: 'up' | 'down' | 'left' | 'right' }
-  | { type: 'type'; text: string; delayMs: number }
+  | { type: 'type'; text: string }
   | { type: 'keys'; keys: string[] }
   | { type: 'status'; text: string }
   | { type: 'keyboard'; visible: boolean }

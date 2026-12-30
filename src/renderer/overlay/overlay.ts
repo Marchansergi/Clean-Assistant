@@ -154,24 +154,27 @@ function keepKeyboard(ms: number) {
   }, ms);
 }
 
-async function typeOut(text: string, delayMs: number) {
+/** Enseña lo que se escribe. El texto real entra de golpe; aquí se ve pasar en medio segundo como mucho. */
+async function typeOut(text: string) {
   const token = ++typingToken;
   typedBox.classList.remove('empty');
   typedText.textContent = '';
-  const step = Math.max(8, delayMs);
-  for (const ch of text) {
+  const frames = Math.min(36, Math.max(1, text.length));
+  for (let f = 1; f <= frames; f++) {
     if (token !== typingToken) return;
-    typedText.textContent += ch;
+    const upTo = Math.ceil((text.length * f) / frames);
+    typedText.textContent = text.slice(0, upTo);
     typedBox.scrollTop = typedBox.scrollHeight;
+    const ch = text[upTo - 1];
     if (ch === '\n') flash(['enter']);
     else if (ch === ' ') flash(['space']);
     else {
       const lower = ch.toLowerCase();
-      flash(ch !== lower ? ['shift', lower] : [lower], Math.max(90, step * 2));
+      flash(ch !== lower ? ['shift', lower] : [lower], 110);
     }
-    await new Promise((r) => setTimeout(r, step));
+    await new Promise((r) => setTimeout(r, 14));
   }
-  keepKeyboard(2200);
+  keepKeyboard(1400);
 }
 
 // ---- Mensajes ----
@@ -188,7 +191,7 @@ window.overlayApi.onMessage((m: OverlayMsg) => {
       showKeyboard(m.visible);
       if (m.visible) keepKeyboard(4000);
       break;
-    case 'type': void typeOut(m.text, m.delayMs); break;
+    case 'type': void typeOut(m.text); break;
     case 'keys': {
       typedBox.classList.remove('empty');
       typingToken++;

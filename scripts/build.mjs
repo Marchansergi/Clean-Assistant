@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const out = path.join(root, 'dist');
 fs.rmSync(out, { recursive: true, force: true });
 
-const common = { bundle: true, sourcemap: false, logLevel: 'info', target: 'es2022' };
+const common = { bundle: true, sourcemap: false, logLevel: 'warning', target: 'es2022', loader: { '.cs': 'text' } };
 
 await Promise.all([
   build({ ...common, platform: 'node', format: 'cjs', external: ['electron'], entryPoints: [path.join(root, 'src/main/main.ts')], outfile: path.join(out, 'main/main.js') }),
