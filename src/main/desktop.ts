@@ -216,7 +216,7 @@ export class Desktop {
       return open.title;
     }
     await this.deps.helper.launch('app', app.id);
-    return this.newWindow(before, belongs, 12_000, app.name);
+    return this.newWindow(before, belongs, 9000, app.name);
   }
 
   async openUrl(url: string): Promise<string> {

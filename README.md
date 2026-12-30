@@ -25,7 +25,7 @@ La versión 0.5 hacía lo que casi todos los agentes: captura de pantalla → pr
 - **Lo sencillo no pasa por la IA.** «Abre Discord», «siguiente canción» o «busca gatos en YouTube» se hacen al instante.
 - **Aprende.** Guarda los pasos que funcionaron y la próxima vez va directo.
 
-Medido en desarrollo con una página que imita a Spotify, con tu misma vía (suscripción, Haiku 5.5): «abre Spotify y pon lofi» tarda **entre 3 y 5 s** la primera vez y unos **2,5 s** cuando ya la ha aprendido. Rellenar y enviar un formulario de cinco campos, unos 6 s. En tu PC dependerá de tu conexión, de lo que tarde cada programa en abrirse y de lo bien que exponga sus controles.
+Medido en desarrollo con una página que imita a Spotify, con tu misma vía (suscripción, Haiku 5.5): «abre Spotify y pon lofi» tarda **entre 3 y 5 s** la primera vez y unos **2,5 s** cuando ya la ha aprendido. Rellenar y enviar un formulario de cinco campos, entre 6 y 9 s. En tu PC dependerá de tu conexión, de lo que tarde cada programa en abrirse y de lo bien que exponga sus controles.
 
 ## Elegir modelo
 

@@ -105,13 +105,19 @@ export class Runner {
     try {
       const apps = settings.instant ? await desktop.apps().catch(() => []) : [];
       const intent = settings.instant ? parseIntent(task, apps) : null;
+      let missed = '';
       if (intent) {
-        result = await desktop.runIntent(intent);
-        emit({ type: 'done', text: result, ms: Date.now() - t0, calls: 0, instant: true });
-        return;
+        try {
+          result = await desktop.runIntent(intent);
+          emit({ type: 'done', text: result, ms: Date.now() - t0, calls: 0, instant: true });
+          return;
+        } catch (e) {
+          if (e instanceof StopError || controller.signal.aborted) throw e;
+          missed = `La app lo ha intentado sola y no ha podido: ${(e as Error).message}. Prueba de otra forma.`; // que lo resuelva el modelo
+        }
       }
       // "Abre Spotify y pon…": la app se abre ya, mientras el modelo piensa el resto.
-      const early = settings.instant ? leadingApp(task, apps) : null;
+      const early = settings.instant && !missed ? leadingApp(task, apps) : null;
       const opening = early ? desktop.runIntent({ kind: 'app', app: early }).then(() => true, (e) => { if (e instanceof StopError) throw e; return false; }) : null;
       if (opening) desktop.after(opening);
 
@@ -143,6 +149,7 @@ export class Runner {
       } else {
         await desktop.giveFocusBack();
         ctx.situation = (await desktop.observe('text').catch((e) => { if (e instanceof StopError) throw e; return { text: '' }; })).text;
+        if (missed) ctx.situation = `${missed}\n${ctx.situation}`;
       }
 
       switch (agent.provider) {
