@@ -16,6 +16,7 @@ export class Notch {
   private hot: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private through = true;
   private forced = false;
+  private openedAt = 0;
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private o: { preload: string; html: string; icon: string; onBlur: () => void }) {}
@@ -56,7 +57,8 @@ export class Notch {
     w.setIgnoreMouseEvents(true);
     void w.loadFile(this.o.html);
     w.once('ready-to-show', () => w.showInactive());
-    w.on('blur', this.o.onBlur);
+    // Al activarse, Windows puede mandar una pérdida de foco falsa: solo cuenta si un momento después sigue sin él.
+    w.on('blur', () => setTimeout(() => !w.isDestroyed() && !w.isFocused() && Date.now() - this.openedAt > 500 && this.o.onBlur(), 120));
     w.webContents.setWindowOpenHandler(({ url }) => {
       if (url.startsWith('https://')) void shell.openExternal(url);
       return { action: 'deny' };
@@ -115,7 +117,7 @@ export class Notch {
   setExpanded(v: boolean) {
     this.expanded = v;
     if (v && this.win) {
-      this.win.setFocusable(true);
+      this.openedAt = Date.now();
       if (!this.win.isVisible()) this.win.showInactive();
       this.win.focus();
     }

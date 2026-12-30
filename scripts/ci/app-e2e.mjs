@@ -129,7 +129,9 @@ if (target) {
     await native('click', { x: Math.round(w / 2), y: 10, button: 'left', count: 1, mods: [], restore: false, dwell: 30 });
   } else await js('window.api.setExpanded(true)');
   await sleep(900);
-  check('se abre al pulsarlo', (await mode()) === 'open');
+  check('se abre al pulsarlo', (await mode()) === 'open', await mode());
+  await sleep(900);
+  check('y se queda abierto', (await mode()) === 'open', await mode());
   check('el cuadro de texto tiene el foco', await js('document.hasFocus() && document.activeElement?.id === "prompt"'));
   const rect = await js('JSON.stringify(document.getElementById("notch").getBoundingClientRect())');
   info(`notch abierto: ${rect}`);

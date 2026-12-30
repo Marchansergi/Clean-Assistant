@@ -79,7 +79,7 @@ function general(redraw: () => void): HTMLElement[] {
     group('Velocidad',
       field('Movimiento del cursor', choice<'speed'>('speed', [['turbo', 'Turbo: lo más rápido'], ['normal', 'Normal: se sigue mejor con la vista'], ['cine', 'Cine: lento, para enseñarlo']] as [Speed, string][])),
       toggle('Órdenes al instante', '«Abre Spotify» o «sube el volumen» se hacen sin preguntar a la IA.', 'instant'),
-      toggle('Aprender de lo que sale bien', 'Recuerda los pasos de cada tarea para repetirla antes. Lo que escribe no se guarda.', 'learn'),
+      toggle('Aprender de lo que sale bien', 'Guarda en este PC cada petición y sus pasos para repetirla antes. No guarda los textos que escribe.', 'learn'),
       h('div', { class: 'inline' }, h('span', { class: 'grow' }, learned), h('button', { class: 'btn ghost small', onclick: () => void api.clearRecipes().then(redraw) }, 'Olvidar'))),
     group('Notch',
       shortcut('Atajo para abrirlo', 'openShortcut', 'Funciona desde cualquier programa.'),

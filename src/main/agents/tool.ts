@@ -5,7 +5,7 @@ export const PC_TOOL = {
   name: 'pc',
   description: `Ejecuta un plan de pasos en el PC del usuario, en orden, y devuelve cómo ha quedado la pantalla: ventana activa, controles numerados (#n tipo "nombre" @x,y) y texto visible. Un paso por cadena:
 open Spotify · open https://web.com/ruta · open spotify:search:lofi — abre una app, web o enlace; si ya está abierta la trae al frente
-click "Buscar" · click #12 · click 640,360 — por su nombre visible (lo mejor), por número de la última lista o por coordenadas @x,y. Si hay varios iguales: click "Reproducir" 2. También doubleclick, rightclick, ctrl+click
+click "Buscar" · click #12 · click 640,360 — por su nombre visible (lo mejor), por número de la última lista o por coordenadas @x,y. Vale una parte del nombre, pero que sea concreta: tras buscar lofi, click "Reproducir lofi" y no "Reproducir", que puede ser otro botón. Si hay varios iguales: click "Reproducir" 2. También doubleclick, rightclick, ctrl+click
 fill "Buscar" = lofi beats\\n — pulsa el campo, borra lo que tenga y escribe; \\n al final pulsa Enter
 type texto\\n — escribe donde esté el foco (texto tal cual, sin comillas)
 key ctrl+l · key enter · key down x3
