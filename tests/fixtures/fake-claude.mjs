@@ -26,7 +26,8 @@ function mcp(message) {
 
 async function onUser(text) {
   const mine = ++turn;
-  const key = Object.keys(plans).find((k) => text.includes(k));
+  const task = text.split('\n\n').pop(); // la petición va al final, después de la situación y el historial
+  const key = Object.keys(plans).find((k) => task.includes(k));
   let last = '';
   for (const steps of key ? plans[key] : []) {
     ev({ type: 'message_start', message: { usage: { input_tokens: 100 } } });

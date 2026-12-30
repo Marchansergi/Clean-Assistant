@@ -29,7 +29,8 @@ const api = {
   onUsage: (cb: (u: UsageInfo) => void) => on('usage', cb),
   onSettings: (cb: (s: PublicSettings) => void) => on('settings:changed', cb),
   onClaudeStatus: (cb: (s: ClaudeStatus) => void) => on('claude:status', cb),
-  onLeave: (cb: () => void) => on('widget:leave', cb),
+  /** El ratón entra o sale de la zona del notch, aunque se quede quieto encima. */
+  onHover: (cb: (inside: boolean) => void) => on('widget:hover', cb),
   respondConfirm: (id: string, ok: boolean): Promise<void> => ipcRenderer.invoke('confirm:respond', id, ok),
   checkCli: (p: ProviderId): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('cli:check', p),
   quit: (): Promise<void> => ipcRenderer.invoke('app:quit'),

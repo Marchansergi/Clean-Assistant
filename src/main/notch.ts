@@ -100,7 +100,7 @@ export class Notch {
     if (inside === this.through) {
       this.through = !inside;
       w.setIgnoreMouseEvents(!inside);
-      if (!inside) this.send('widget:leave', null);
+      this.send('widget:hover', inside);
     }
     return y < 260 || !this.through ? 30 : 120; // lejos del notch basta con mirar de vez en cuando
   }

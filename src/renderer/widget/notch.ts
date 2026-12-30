@@ -170,7 +170,7 @@ export function initNotch(open: (v: boolean) => void) {
   };
   el.addEventListener('mouseenter', () => setHover(true));
   el.addEventListener('mouseleave', () => setHover(false));
-  api.onLeave(() => setHover(false));
+  api.onHover(setHover);
   $('bar').addEventListener('click', () => open(true));
   $('toast').addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('a')) return;

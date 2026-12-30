@@ -72,6 +72,13 @@ def prop(w, name):
         return None
 
 
+def program(pid):
+    try:
+        return os.path.basename(os.readlink('/proc/%d/exe' % pid)) + '.exe'
+    except OSError:
+        return ''
+
+
 def windows():
     ids = prop(root, '_NET_CLIENT_LIST_STACKING')
     act = prop(root, '_NET_ACTIVE_WINDOW')
@@ -88,7 +95,7 @@ def windows():
             g = w.get_geometry()
             t = w.translate_coords(root, 0, 0)
             cls = w.get_wm_class() or ('', '')
-            res.append(dict(h=int(wid), pid=int(pid), title=title, exe=cls[1] + '.exe', cls=cls[0], x=-t.x, y=-t.y, w=g.width, ht=g.height, min=False, fg=act is not None and len(act) > 0 and act[0] == wid))
+            res.append(dict(h=int(wid), pid=int(pid), title=title, exe=program(pid) or cls[1] + '.exe', cls=cls[0], x=-t.x, y=-t.y, w=g.width, ht=g.height, min=False, fg=act is not None and len(act) > 0 and act[0] == wid))
         except Exception:
             pass
     return res

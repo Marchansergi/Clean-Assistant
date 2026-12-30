@@ -27,6 +27,8 @@ const PORT = 9444;
 const plans = {
   reserva: [[`open ${url}`, 'fill "Nombre completo" = Marta Ruiz', 'click "Terraza"', 'fill "Fecha" = 15/01/2027', 'fill "Comentarios" = una trona', 'click "Reservar mesa"', 'wait "Reserva confirmada"']],
   imposible: [['click "Botón que no existe"']],
+  borrar: [['click "Eliminar reserva"']],
+  clave: [['fill "Contraseña" = secreta123']],
   larga: [['wait 60']],
 };
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ version: 2, welcomed: true, voiceReplies: false, sounds: false, learn: false, claudeCliPath: path.join(root, 'tests/fixtures', win ? 'fake-claude.cmd' : 'fake-claude.sh') }));
@@ -88,6 +90,22 @@ if (target) {
   ms = await run('algo imposible', 20000);
   check('si algo no existe, se rinde pronto y lo cuenta', /no encuentro/.test(await card()) && ms < 12000, `${ms} ms`);
 
+  // Lo delicado pide permiso, lo diga el modelo o no.
+  for (const [boton, espera] of [['askNo', 0], ['askYes', 1]]) {
+    got.length = 0;
+    await js(`window.api.runTask(${JSON.stringify(agent)}, 'quiero borrar esto')`);
+    const asked = await until(async () => (await mode()) === 'ask', 8000, 40);
+    const before = got.length;
+    await sleep(500);
+    await js(`document.getElementById('${boton}').click()`);
+    await until(async () => !(await running()), 8000, 40);
+    await sleep(200);
+    check(espera ? 'borrar: con tu permiso, lo hace' : 'borrar: pregunta antes, y con un «No» no lo hace', asked && before === 0 && got.length === espera, `${got}`);
+  }
+  got.length = 0;
+  await run('pon mi clave', 15000);
+  check('nunca escribe en un campo de contraseña', !got.length && /contraseña: pide al usuario/.test(await card()));
+
   await js(`window.api.runTask(${JSON.stringify(agent)}, 'tarea larga')`);
   await until(running, 3000, 30);
   await sleep(700);
@@ -96,12 +114,30 @@ if (target) {
   await until(async () => !(await running()), 8000, 20);
   check('para al momento', Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
 
-  await js('window.api.setExpanded(true)');
+  // Abrirlo como lo harías tú: llevando el ratón arriba y pulsando. (En Linux, Electron no informa del ratón fuera
+  // de sus ventanas, así que allí se abre por código.)
+  const helper = spawn(win ? path.join(root, 'build/native/CleanAssistantHelper.exe') : process.env.CLEAN_ASSISTANT_HELPER, []);
+  let hid = 0;
+  const native = (op, a = {}) => { helper.stdin.write(`${JSON.stringify({ id: ++hid, op, ...a })}\n`); return sleep(350); };
+  await sleep(1500);
+  const w = await js('Math.round(screen.width * devicePixelRatio)');
+  await native('move', { x: Math.round(w / 2), y: 300 });
+  await until(async () => ['idle'].includes(await mode()), 20000, 100);
+  await native('move', { x: Math.round(w / 2), y: 8 });
+  if (win) {
+    check('se asoma al acercar el ratón', (await mode()) === 'peek', await mode());
+    await native('click', { x: Math.round(w / 2), y: 10, button: 'left', count: 1, mods: [], restore: false, dwell: 30 });
+  } else await js('window.api.setExpanded(true)');
   await sleep(900);
-  check('se abre', (await mode()) === 'open');
+  check('se abre al pulsarlo', (await mode()) === 'open');
   check('el cuadro de texto tiene el foco', await js('document.hasFocus() && document.activeElement?.id === "prompt"'));
   const rect = await js('JSON.stringify(document.getElementById("notch").getBoundingClientRect())');
   info(`notch abierto: ${rect}`);
+  await native('move', { x: 5, y: 600 });
+  await js('window.api.setExpanded(false)');
+  await sleep(700);
+  check('se recoge', (await mode()) === 'idle', await mode());
+  helper.kill();
   ws.close();
 }
 if (win) {
