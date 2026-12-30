@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asUrl, leadingApp, matchApp, parseIntent } from '../src/main/engine/intents';
-import { fieldFor, findByName, similarNames, type UiElement } from '../src/main/engine/match';
+import { clickPoint, fieldFor, findByName, similarNames, type UiElement } from '../src/main/engine/match';
 import { formatObservation, tidy } from '../src/main/engine/observe';
 import { PartialSteps } from '../src/main/engine/partial';
 import { redact, similarity } from '../src/main/engine/recipes';
@@ -89,6 +89,15 @@ test('etiqueta suelta: encuentra su campo, debajo o a la derecha', () => {
   assert.equal(fieldFor(label, [far, below]), below);
   assert.equal(fieldFor(label, [far, right]), right);
   assert.equal(fieldFor(label, [far, el('Nombre', 'button', 100, 124)]), null);
+});
+
+test('pulsa la parte de un control que no tape un aviso', () => {
+  const field = el('Nombre', 'edit', 100, 100, { w: 400, h: 30 });
+  assert.deepEqual(clickPoint(field, []), { x: 300, y: 115 });
+  assert.deepEqual(clickPoint(field, [{ x: 250, y: 50, w: 400, h: 200 }]), { x: 148, y: 115 });
+  assert.equal(clickPoint(field, [{ x: 0, y: 0, w: 900, h: 900 }]), null);
+  // lo que está dentro del propio aviso no lo tapa el aviso
+  assert.deepEqual(clickPoint({ ...field, pop: 1 }, [{ x: 0, y: 0, w: 900, h: 900 }]), { x: 300, y: 115 });
 });
 
 test('observación: numerada, corta y sin repetir', () => {

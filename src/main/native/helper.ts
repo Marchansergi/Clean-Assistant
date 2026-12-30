@@ -15,6 +15,8 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export interface UiDump {
   win: WindowInfo | null;
   els: UiElement[];
+  /** Globos, menús y diálogos de la misma app que están por delante. */
+  pops: Rect[];
   /** La app no respondió a tiempo: la lista puede estar incompleta. */
   late: boolean;
   ms: number;
@@ -50,7 +52,7 @@ function windowsHelper(): string {
   return exe;
 }
 
-type RawEl = [string, string, number, number, number, number, string, string];
+type RawEl = [string, string, number, number, number, number, string, string, number?];
 
 /**
  * Cliente del ayudante nativo: ratón, teclado, ventanas, controles y capturas. Las coordenadas son siempre
@@ -183,8 +185,8 @@ export class NativeHelper {
   windows() { return this.cmd<WindowInfo[]>('windows'); }
   focus(h: number) { return this.cmd<boolean>('focus', { h }); }
   async ui(o: { h?: number; text?: boolean; max?: number; timeout?: number } = {}): Promise<UiDump> {
-    const r = await this.cmd<{ win: WindowInfo | null; els: RawEl[]; late: boolean; ms: number }>('ui', { h: o.h ?? 0, text: o.text ?? true, max: o.max ?? 160, timeout: o.timeout ?? 1500 });
-    return { ...r, late: !!r.late, els: r.els.map(([name, role, x, y, w, h, flags, value]) => ({ name, role, x, y, w, h, flags, value: value ?? '' })) };
+    const r = await this.cmd<{ win: WindowInfo | null; els: RawEl[]; pops?: number[][]; late: boolean; ms: number }>('ui', { h: o.h ?? 0, text: o.text ?? true, max: o.max ?? 160, timeout: o.timeout ?? 1500 });
+    return { ...r, late: !!r.late, pops: (r.pops ?? []).map(([x, y, w, h]) => ({ x, y, w, h })), els: r.els.map(([name, role, x, y, w, h, flags, value, pop]) => ({ name, role, x, y, w, h, flags, value: value ?? '', pop: pop ?? 0 })) };
   }
   at(x: number, y: number) { return this.cmd<{ name: string; role: string; password: boolean } | null>('at', { x: Math.round(x), y: Math.round(y) }); }
   focused() { return this.cmd<{ name: string; role: string; password: boolean } | null>('focused'); }

@@ -12,6 +12,19 @@ export interface UiElement {
   /** d = desactivado, p = contraseña, f = con el foco, c = marcado, s = seleccionado */
   flags: string;
   value: string;
+  /** 0 = la ventana; 1, 2… = un globo o menú que está por delante. */
+  pop?: number;
+}
+
+/** Punto donde pulsar un control: su centro o, si algo lo tapa, la parte que quede a la vista. */
+export function clickPoint(e: UiElement, pops: { x: number; y: number; w: number; h: number }[]): { x: number; y: number } | null {
+  // Tapan los que están más arriba: para la ventana, todos; para un globo, los anteriores a él.
+  const above = e.pop ? pops.slice(0, e.pop - 1) : pops;
+  for (const [fx, fy] of [[0.5, 0.5], [0.12, 0.5], [0.88, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.15], [0.5, 0.85]]) {
+    const p = { x: Math.round(e.x + e.w * fx), y: Math.round(e.y + e.h * fy) };
+    if (!above.some((r) => p.x >= r.x - 2 && p.x <= r.x + r.w + 2 && p.y >= r.y - 2 && p.y <= r.y + r.h + 2)) return p;
+  }
+  return null;
 }
 
 const CLICKABLE = new Set(['button', 'link', 'menu', 'tab', 'item', 'row', 'check', 'radio', 'combo', 'edit', 'slider', 'spinner']);

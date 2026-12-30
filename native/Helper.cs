@@ -54,6 +54,8 @@ namespace CleanAssistant {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -459,7 +461,7 @@ namespace CleanAssistant {
       if (tg != null && (ToggleState)tg == ToggleState.On) flags += "c";
       object sel = Prop(e, SelectionItemPattern.IsSelectedProperty);
       if (sel != null && (bool)sel) flags += "s";
-      return new object[] { name, role, x1, y1, x2 - x1, y2 - y1, flags, val };
+      return new object[] { name, role, x1, y1, x2 - x1, y2 - y1, flags, val, 0 };
     }
 
     /** Lanza el trabajo en otro hilo y se rinde si la app no contesta: UI Automation puede colgarse con apps bloqueadas. */
@@ -487,6 +489,12 @@ namespace CleanAssistant {
       List<WindowInfo> all = Windows.List(true);
       if (hwnd != IntPtr.Zero) foreach (WindowInfo w in all) if (w.H == hwnd) main = w;
       if (main == null) main = Windows.Active();
+      if (main != null) {
+        // Un globo ("¿Traducir la página?") o un menú con el foco no es "la ventana": lo es su dueña, si no está
+        // bloqueada por un cuadro de diálogo.
+        IntPtr owner = Win32.GetAncestor(main.H, 3);
+        if (owner != main.H && Win32.IsWindowEnabled(owner)) foreach (WindowInfo w in all) if (w.H == owner && !w.Min) { main = w; break; }
+      }
       Dictionary<string, object> res = new Dictionary<string, object>();
       List<object[]> rows = new List<object[]>();
       res["els"] = rows;
@@ -498,9 +506,14 @@ namespace CleanAssistant {
         if (w.H == main.H) break;
         if (!w.Min && w.Cls != "Shell_TrayWnd" && (w.Pid == main.Pid || w.Cls == "#32768") && !w.Cls.StartsWith("tooltips_") && roots.Count < 4) roots.Add(w);
       }
+      List<int[]> pops = new List<int[]>();
+      foreach (WindowInfo w in roots) pops.Add(new int[] { w.R.Left, w.R.Top, w.R.Right - w.R.Left, w.R.Bottom - w.R.Top });
+      res["pops"] = pops;
       roots.Add(main);
       bool late = false;
+      int root0 = 0;
       foreach (WindowInfo w in roots) {
+        int pop = w == main ? 0 : ++root0;
         int left = timeout - (int)sw.ElapsedMilliseconds;
         if (left < 60) { late = true; break; }
         WindowInfo win = w;
@@ -521,7 +534,7 @@ namespace CleanAssistant {
         }, out to);
         if (to) late = true;
         if (lastError != null) res["err"] = lastError;
-        if (part != null) rows.AddRange(part);
+        if (part != null) foreach (object[] row in part) { row[8] = pop; rows.Add(row); }
       }
       if (rows.Count > max * 3) rows.RemoveRange(max * 3, rows.Count - max * 3);
       res["late"] = late;

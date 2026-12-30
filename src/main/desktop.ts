@@ -1,7 +1,7 @@
 import type { OverlayMsg, Settings, StepIcon, StepState } from '../shared/types';
 import type { AppEntry, Intent } from './engine/intents';
 import { asUrl, matchApp } from './engine/intents';
-import { fieldFor, findByName, similarNames, type UiElement } from './engine/match';
+import { clickPoint, fieldFor, findByName, similarNames, type UiElement } from './engine/match';
 import { appName, formatObservation, tidy, type WindowInfo } from './engine/observe';
 import { StepError, describeStep, enterSends, isPassive, isSensitive, parseStep, plain, type Step, type Target } from './engine/steps';
 import { splitCombo } from './native/keys';
@@ -224,7 +224,12 @@ export class Desktop {
     const before = await this.deps.helper.windows();
     await this.deps.helper.launch('url', url);
     const browser = (w: WindowInfo) => /chrome|edge|firefox|brave|opera|vivaldi|arc|chromium/i.test(w.exe);
-    if (!/^https?:/i.test(url)) return this.newWindow(before, () => true, 8000, url);
+    if (!/^https?:/i.test(url)) {
+      // spotify:…, ms-settings:… → hay que esperar a la ventana de esa app, no a la que ya estaba delante.
+      const scheme = url.slice(0, url.indexOf(':')).toLowerCase();
+      const own = scheme === 'ms-settings' ? /systemsettings|applicationframehost/i : scheme === 'mailto' ? /./ : new RegExp(scheme.replace(/^(?:ms)?(tg)$/, 'telegram').replace(/^zoommtg$/, 'zoom').replace(/^msteams$/, 'teams'), 'i');
+      return this.newWindow(before, (w) => own.test(w.exe) || own.test(w.title), 12_000, url);
+    }
     try {
       return await this.newWindow(before, browser, 7000, url);
     } catch (e) {
@@ -378,7 +383,11 @@ export class Desktop {
 
   /** Encuentra el destino. Por nombre, espera a que aparezca: el modelo no necesita calcular tiempos. */
   private async resolve(t: Target, prefer?: 'edit'): Promise<Resolved> {
-    const of = (e: UiElement): Resolved => ({ x: Math.round(e.x + e.w / 2), y: Math.round(e.y + e.h / 2), name: e.name, role: e.role, password: e.flags.includes('p') });
+    const of = (e: UiElement): Resolved => {
+      const p = clickPoint(e, this.lastDump?.pops ?? []);
+      if (!p) throw new StepError(`«${e.name || 'ese control'}» está tapado por un aviso o menú abierto: ciérralo antes`);
+      return { ...p, name: e.name, role: e.role, password: e.flags.includes('p') };
+    };
     if (t.by === 'xy') {
       const p = modelToPhys(this.geometry(), t.x, t.y);
       const under = this.deps.settings().confirmMode === 'smart' ? await this.deps.helper.at(p.x, p.y).catch(() => null) : null;
