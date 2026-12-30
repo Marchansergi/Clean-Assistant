@@ -594,7 +594,26 @@ namespace CleanAssistant {
       return res;
     }
 
+    /** Ruta de un navegador instalado, por si Windows no tiene ninguno predeterminado. */
+    static string Browser() {
+      foreach (string exe in new string[] { "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe" })
+        foreach (Microsoft.Win32.RegistryKey root in new Microsoft.Win32.RegistryKey[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+          using (Microsoft.Win32.RegistryKey k = root.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe)) {
+            string path = k == null ? null : k.GetValue(null) as string;
+            if (path != null && File.Exists(path.Trim('"'))) return path.Trim('"');
+          }
+      throw new HelperException("No hay ningún navegador instalado.");
+    }
+
     public static void Launch(string kind, string target) {
+      if (kind == "browser") {
+        Uri u = new Uri(target);
+        if (u.Scheme != "http" && u.Scheme != "https") throw new HelperException("Solo se abren direcciones web.");
+        ProcessStartInfo b = new ProcessStartInfo(Browser(), "\"" + u.AbsoluteUri + "\"");
+        b.UseShellExecute = false;
+        Process.Start(b);
+        return;
+      }
       ProcessStartInfo p = kind == "app"
         ? new ProcessStartInfo("explorer.exe", "\"shell:AppsFolder\\" + target.Replace("\"", "") + "\"")
         : new ProcessStartInfo(target);

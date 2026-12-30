@@ -20,6 +20,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node scripts/build-helper.mjs
+      - name: Edge sin bienvenida
+        run: reg add HKLM\Software\Policies\Microsoft\Edge /v HideFirstRunExperience /t REG_DWORD /d 1 /f
       - run: node scripts/ci/windows-helper.mjs
         timeout-minutes: 3
       - run: npm run build

@@ -189,7 +189,7 @@ export class NativeHelper {
   at(x: number, y: number) { return this.cmd<{ name: string; role: string; password: boolean } | null>('at', { x: Math.round(x), y: Math.round(y) }); }
   focused() { return this.cmd<{ name: string; role: string; password: boolean } | null>('focused'); }
   async apps() { return (await this.cmd<[string, string][]>('apps')).map(([name, id]) => ({ name, id })); }
-  launch(kind: 'app' | 'url', target: string) { return this.cmd('launch', { kind, target }); }
+  launch(kind: 'app' | 'url' | 'browser', target: string) { return this.cmd('launch', { kind, target }); }
 
   async watchEscape(on: boolean) {
     this.watching = on;

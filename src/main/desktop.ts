@@ -223,7 +223,16 @@ export class Desktop {
     if (!APP_SCHEMES.test(url)) throw new StepError(`por seguridad no se puede abrir «${url.slice(0, 60)}»`);
     const before = await this.deps.helper.windows();
     await this.deps.helper.launch('url', url);
-    return this.newWindow(before, (w) => /chrome|edge|firefox|brave|opera|vivaldi|arc|chromium/i.test(w.exe), 8000, url);
+    const browser = (w: WindowInfo) => /chrome|edge|firefox|brave|opera|vivaldi|arc|chromium/i.test(w.exe);
+    if (!/^https?:/i.test(url)) return this.newWindow(before, () => true, 8000, url);
+    try {
+      return await this.newWindow(before, browser, 7000, url);
+    } catch (e) {
+      // Sin navegador predeterminado (o bloqueado): se abre directamente uno de los instalados.
+      if (!(e instanceof StepError)) throw e;
+      await this.deps.helper.launch('browser', url);
+      return this.newWindow(before, browser, 8000, url);
+    }
   }
 
   /** Espera a que aparezca una ventana nueva, o a que cambie la que ya había de esa app. */
