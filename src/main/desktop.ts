@@ -475,14 +475,21 @@ export class Desktop {
 
   /** Escribir sin que el campo tenga el foco es peligroso: las teclas irían a parar a otra cosa. */
   private async awaitFocus(r: Resolved) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       await sleep(i ? 60 : 25, this.signal);
       const f = await this.deps.helper.focused().catch(() => null);
       if (f?.password) this.noPassword(f);
       // Hay apps que no dicen qué tiene el foco; ahí no se puede saber más.
       if (!f || !/^(?:document|button|link|tab|item|row|menu|check|radio|slider|text)$/.test(f.role)) return;
       if (f.role === r.role && f.name === r.name) return;
-      if (i === 3) await this.press(r, 'left', 1, []); // segundo intento
+      if (i !== 2 && i !== 6) continue;
+      // Puede haber salido un aviso justo encima mientras pulsábamos: se mira otra vez y se busca un hueco.
+      const d = await this.dump();
+      const e = d.els.filter((x) => x.name === r.name && x.role === r.role).sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[0];
+      const p = e && clickPoint(e, d.pops);
+      if (e && !p && !e.pop) await this.deps.helper.combo(['escape'], 1); // tapado del todo: se cierra el aviso
+      Object.assign(r, p ?? {});
+      await this.press(r, 'left', 1, []);
     }
     throw new StepError(`he pulsado «${r.name || 'el campo'}» pero no coge el foco (puede taparlo otra ventana o un aviso); no he escrito nada`);
   }

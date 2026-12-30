@@ -77,14 +77,12 @@ if (target) {
   const models = await until(() => js('window.api.getSettings().then((s) => s.claudeModels.length)'), 15000);
   check('se conecta con Claude Code y recibe la lista de modelos', models > 0);
 
-  // La primera vez, el navegador puede tardar en arrancar y enseñar sus avisos de bienvenida.
   let ms = await run('haz la reserva');
   info(`${ms} ms\n${await card()}`);
-  if (!got.length) {
-    ms = await run('repite la reserva');
-    info(`segundo intento: ${ms} ms\n${await card()}`);
-  }
   check('rellena y envía un formulario en el navegador', got.at(-1) === 'RESERVA Marta Ruiz | 1 | 15/01/2027 | terraza | una trona', `${got.at(-1)} en ${ms} ms`);
+  got.length = 0;
+  ms = await run('repite la reserva');
+  check('y otra vez, con la página ya abierta', got.at(-1) === 'RESERVA Marta Ruiz | 1 | 15/01/2027 | terraza | una trona', `${ms} ms`);
   check('enseña el resultado en el notch', ['toast', 'peek'].includes(await mode()), await mode());
 
   ms = await run('algo imposible', 20000);
