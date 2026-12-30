@@ -87,10 +87,6 @@ if (target) {
   check('y otra vez, con la página ya abierta', got.at(-1) === 'RESERVA Marta Ruiz | 1 | 15/01/2027 | terraza | una trona', `${ms} ms`);
   check('enseña el resultado en el notch', ['toast', 'peek'].includes(await mode()), await mode());
 
-  if (win) {
-    ms = await run('abre Paint', 20000);
-    check('abre una app al instante, sin IA', /Paint, listo/.test(await card()) && ms < 9000, `${ms} ms — ${(await card()).slice(0, 160)}`);
-  }
   ms = await run('algo imposible', 20000);
   check('si algo no existe, se rinde pronto y lo cuenta', /no encuentro/.test(await card()) && ms < 12000, `${ms} ms`);
 
@@ -109,6 +105,11 @@ if (target) {
   got.length = 0;
   await run('pon mi clave', 15000);
   check('nunca escribe en un campo de contraseña', !got.length && /contraseña: pide al usuario/.test(await card()));
+
+  if (win) {
+    ms = await run('abre Paint', 20000);
+    check('abre una app al instante, sin IA', /Paint, listo/.test(await card()) && ms < 9000, `${ms} ms — ${(await card()).slice(0, 160)}`);
+  }
 
   await js(`window.api.runTask(${JSON.stringify(agent)}, 'tarea larga')`);
   await until(running, 3000, 30);
