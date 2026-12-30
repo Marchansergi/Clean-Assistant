@@ -463,15 +463,19 @@ namespace CleanAssistant {
     }
 
     /** Lanza el trabajo en otro hilo y se rinde si la app no contesta: UI Automation puede colgarse con apps bloqueadas. */
+    [ThreadStatic] static string lastError;
+
     static T Timed<T>(int ms, T fallback, Func<T> work, out bool timedOut) {
       T res = fallback;
       Exception err = null;
+      lastError = null;
       Thread t = new Thread(delegate() { try { res = work(); } catch (Exception e) { err = e; } });
       t.IsBackground = true;
       t.SetApartmentState(ApartmentState.MTA);
       t.Start();
       timedOut = !t.Join(ms);
       if (timedOut) return fallback;
+      if (err != null) lastError = err.GetType().Name + ": " + err.Message;
       if (err != null && !(err is ElementNotAvailableException) && !(err is COMException) && !(err is InvalidOperationException) && !(err is ArgumentException)) throw err;
       return res;
     }
@@ -503,8 +507,10 @@ namespace CleanAssistant {
         bool to;
         List<object[]> part = Timed<List<object[]>>(left, null, delegate() {
           List<object[]> o = new List<object[]>();
+          // La raíz se obtiene fuera de la caché: con el modo None no conservaría la referencia para buscar dentro.
+          AutomationElement root = AutomationElement.FromHandle(win.H);
           using (Cache(AutomationElementMode.None).Activate()) {
-            AutomationElementCollection c = AutomationElement.FromHandle(win.H).FindAll(TreeScope.Descendants, text ? withText : interactive);
+            AutomationElementCollection c = root.FindAll(TreeScope.Descendants, text ? withText : interactive);
             foreach (AutomationElement e in c) {
               if (o.Count >= max * 3) break;
               object[] row = Row(e, win.R);
@@ -514,6 +520,7 @@ namespace CleanAssistant {
           return o;
         }, out to);
         if (to) late = true;
+        if (lastError != null) res["err"] = lastError;
         if (part != null) rows.AddRange(part);
       }
       if (rows.Count > max * 3) rows.RemoveRange(max * 3, rows.Count - max * 3);

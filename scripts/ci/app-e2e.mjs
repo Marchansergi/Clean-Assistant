@@ -71,7 +71,7 @@ if (target) {
     await until(async () => !(await running()), ms, 50);
     return Date.now() - t0;
   };
-  const card = () => js('(document.querySelector(".steps-sum")?.click(), new Promise((r) => setTimeout(() => r(document.querySelector(".card")?.innerText ?? ""), 250)))');
+  const card = async () => (await js('(document.querySelector(".steps-sum")?.click(), new Promise((r) => setTimeout(() => r(document.querySelector(".card")?.innerText ?? ""), 250)))')).replace(/\n+/g, ' / ').slice(0, 1100);
   await sleep(1500);
 
   const models = await until(() => js('window.api.getSettings().then((s) => s.claudeModels.length)'), 15000);
@@ -108,7 +108,7 @@ if (target) {
 }
 if (win) {
   const { spawnSync } = await import('node:child_process');
-  spawnSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $s=New-Object Drawing.Bitmap $i,720,540; $s.Save('app.jpg',[Drawing.Imaging.ImageFormat]::Jpeg)"]);
+  spawnSync('powershell', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $s=New-Object Drawing.Bitmap $i,512,384; $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),40L; $s.Save('app.jpg',$c,$p)"]);
   image('La app en Windows', 'app.jpg');
 }
 if (process.exitCode || log.includes('Error')) info(`registro:\n${log.slice(-1500)}`);
