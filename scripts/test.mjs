@@ -10,7 +10,7 @@ const out = path.join(root, 'dist-test');
 fs.rmSync(out, { recursive: true, force: true });
 const tests = fs.readdirSync(path.join(root, 'tests')).filter((f) => f.endsWith('.test.ts'));
 await build({
-  bundle: true, platform: 'node', format: 'cjs', target: 'es2022', logLevel: 'warning', external: ['electron'], loader: { '.cs': 'text' },
+  bundle: true, platform: 'node', format: 'cjs', target: 'es2022', logLevel: 'warning', alias: { electron: path.join(root, 'scripts/dev/electron-stub.ts') }, loader: { '.cs': 'text' },
   entryPoints: tests.map((f) => path.join(root, 'tests', f)), outdir: out,
 });
 const r = spawnSync(process.execPath, ['--test', ...tests.map((f) => path.join(out, f.replace(/\.ts$/, '.js')))], { stdio: 'inherit' });

@@ -1,75 +1,104 @@
 # Clean Assistant
 
-Mini agentes de escritorio para **Windows**. Un **notch negro arriba en el centro** de la pantalla donde le pides cosas a **Clau** (Claude) o a **Chati** (ChatGPT), y ellos usan tu ordenador con su propio cursor de color mientras ves en pantalla lo que escriben.
+Un **notch** arriba en el centro de tu pantalla de Windows donde le pides cosas a **Clau** (Claude) o a **Chati** (ChatGPT), y lo hacen en tu ordenador con su propio cursor mientras miras.
 
-> «Abre Spotify y pon una canción que me guste» · «Busca en Google las noticias de hoy» · «Abre Firefox y mira el tiempo»
-
-No necesita APIs de desarrollador de Spotify ni extensiones del navegador: el agente **ve capturas de tu pantalla** y **mueve el ratón y pulsa teclas** como lo harías tú, así que funciona con cualquier programa.
+> «Abre Spotify y pon algo tranquilo» · «Dime los titulares de hoy» · «Reserva mesa para 4 el viernes»
 
 <p>
-  <img src="docs/img/notch.png" height="44" alt="Notch recogido">
-  &nbsp;
-  <img src="docs/img/notch-trabajando.png" height="44" alt="Notch mientras trabaja">
+  <img src="docs/img/trabajando.png" width="420" alt="El notch mientras trabaja">
+  <img src="docs/img/resultado.png" width="420" alt="El resultado en el notch">
 </p>
 <p>
-  <img src="docs/img/notch-abierto.png" width="300" alt="Notch abierto">
-  <img src="docs/img/notch-tarea.png" width="300" alt="Notch durante una tarea">
+  <img src="docs/img/abierto.png" width="280" alt="Notch abierto">
+  <img src="docs/img/tareas.png" width="280" alt="Tareas con sus pasos">
+  <img src="docs/img/modelos.png" width="280" alt="Selector de modelos">
 </p>
-<img src="docs/img/capa.png" width="620" alt="Cursor del agente y teclado digital (en Windows el fondo es transparente)">
 
-## Qué hace
+## Por qué es rápido
 
-- **Notch arriba en el centro**, negro y opaco: recogido muestra al agente y su modelo; mientras trabaja se ensancha y enseña en directo lo que está haciendo, con un botón para pararlo. Haz clic y se despliega hacia abajo con el chat, el selector de agentes, el menú y los ajustes. Si haces clic fuera, se recoge solo.
-- **Háblales y te hablan**: pulsa el micro (o **Ctrl+Alt+Espacio** desde cualquier sitio), di lo que quieres y, cuando te callas, lo entienden y se ponen a ello. Leen en voz alta lo que te dicen y la boca de la mascota se mueve al hablar. Mientras trabajan, di «para» para detenerlos.
-- **Sonido** suave al abrir y cerrar el notch (con volumen ajustable o desactivable).
-- **Varias pantallas**: detecta tus monitores y el agente puede trabajar en cualquiera de ellos dentro de la misma tarea, saltando de uno a otro (el cursor y el brillo del borde se mueven con él). Hay un solo ratón y un solo teclado, así que hace las cosas en una pantalla cada vez, no en dos a la vez.
-- **Elige el modelo** de cada agente: Opus 5.5, Sonnet 5.5 o Haiku 5.5, tanto con API key como con la suscripción. Se cambia en un clic desde la cabecera del notch. Con la suscripción, **Haiku 5.5 es el que menos límite gasta**.
-- **Cursor del agente**: un puntero naranja (Claude) o blanco brillante (ChatGPT) con su nombre, que se desliza hasta donde va a hacer clic, con ondas al hacer clic y un borde brillante en la pantalla mientras trabaja.
-- **Teclado digital** en pantalla que ilumina las teclas y muestra en tiempo real lo que el agente va escribiendo.
-- **Ves lo que piensa**: el razonamiento resumido, sus mensajes y cada acción («Clic en…», «Escribiendo…») aparecen en directo en el chat.
-- **Mascotas**: una estrellita naranja y un nudito blanco con carita, que parpadean y se animan al trabajar. Puedes ponerle a cada agente la imagen que quieras.
-- **Agentes configurables**: crea los que quieras, cada uno con su nombre, cerebro (proveedor), modelo, color, mascota, nivel de esfuerzo y personalidad.
-- **«Sobre ti»**: cuéntales tus gustos (música, apps que usas, ciudad) para que lo personalicen.
+La versión 0.5 hacía lo que casi todos los agentes: captura de pantalla → preguntar a la IA → un clic → otra captura. La 1.0 cambia el método:
 
-## Cerebros (cómo se conecta a tu cuenta)
+- **Un plan, no un clic.** El modelo manda de golpe todos los pasos que prevé, y se ejecutan **mientras aún los está escribiendo**.
+- **Lee los controles, no la imagen.** Con UI Automation de Windows sabe qué botones y campos hay (unas decenas de milisegundos) en vez de analizar capturas. La captura queda para las apps que no exponen sus controles.
+- **Sin esperas fijas.** Cada paso sigue en cuanto aparece lo que busca y la pantalla se queda quieta.
+- **La sesión ya está lista.** Claude Code se prepara al acercar el ratón al notch, con unas instrucciones de unos 2.000 tokens en lugar de los 27.000 que trae de serie para programar.
+- **Lo sencillo no pasa por la IA.** «Abre Discord», «siguiente canción» o «busca gatos en YouTube» se hacen al instante.
+- **Aprende.** Guarda los pasos que funcionaron y la próxima vez va directo.
 
-| Cerebro | Qué necesitas | Estado |
-|---|---|---|
-| **Claude · API key** | Una API key de Anthropic ([console.anthropic.com](https://console.anthropic.com/settings/keys)). Se paga por uso, aparte de la suscripción. | Recomendado. Usa el toolset oficial de *computer use* (`claude-opus-5-5` por defecto). |
-| **Claude · suscripción (Claude Code)** | Tener [Claude Code](https://code.claude.com) instalado y con la sesión de tu cuenta Pro/Max iniciada. | **Sin API key.** Funciona por el CLI oficial: la app le da herramientas de pantalla, ratón y teclado mediante un servidor MCP local. Es el cerebro por defecto de Clau (con Haiku 5.5). |
-| **ChatGPT · API key** | Una API key de OpenAI ([platform.openai.com](https://platform.openai.com/api-keys)). Pago por uso. | Usa la herramienta `computer` de la Responses API (`gpt-5.5` por defecto; cámbialo si tu cuenta usa otro modelo con esa herramienta). |
-| **ChatGPT · suscripción (Codex CLI)** | Tener [Codex CLI](https://github.com/openai/codex) instalado y con la sesión iniciada (`codex login`). | **Experimental**: depende de que tu versión de Codex pase las imágenes de las herramientas MCP al modelo. |
+Medido en desarrollo con una página que imita a Spotify, con tu misma vía (suscripción, Haiku 5.5): «abre Spotify y pon lofi» tarda **entre 3 y 5 s** la primera vez y unos **2,5 s** cuando ya la ha aprendido. Rellenar y enviar un formulario de cinco campos, unos 6 s. En tu PC dependerá de tu conexión, de lo que tarde cada programa en abrirse y de lo bien que exponga sus controles.
 
-**Sin suscripción y sin API key no hay forma legítima de usarlo.** Automatizar la web de ChatGPT o de Claude incumple sus términos y se rompe a menudo, así que la app no lo hace.
+## Elegir modelo
 
-Las API keys se guardan **cifradas con DPAPI** (ligadas a tu usuario de Windows) y nunca se envían a la interfaz. Si no hay ninguna guardada, se usan las variables de entorno `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`.
+El selector enseña **los modelos que tu suscripción ofrece de verdad** (se los pregunta a Claude Code), también los de generaciones anteriores, y cuánto llevas gastado del límite.
+
+| | Para qué |
+|---|---|
+| **Haiku 5.5** | El día a día. El más rápido y el que menos límite gasta. |
+| **Sonnet 5.6** | Tareas con más pasos. |
+| **Opus 5.6** | Lo difícil. |
+| **Fable 5.2** | El más potente. Avisa antes de elegirlo, porque puede cobrarse con créditos de uso aparte de la suscripción. |
+
+Y tres ritmos: **Rápido**, **Equilibrado** y **Preciso**.
+
+## Conectar tu cuenta
+
+| Cerebro | Qué necesitas |
+|---|---|
+| **Claude, con tu suscripción** (recomendado) | [Claude Code](https://code.claude.com/docs/en/setup) instalado y tu cuenta Pro o Max. Sin clave de API: la app te lleva a iniciar sesión. |
+| **Claude, con clave de API** | Una clave de [platform.claude.com](https://platform.claude.com/settings/keys). Pago por uso. |
+| **ChatGPT, con clave de API** | Una clave de [platform.openai.com](https://platform.openai.com/api-keys). Pago por uso. |
+| **ChatGPT, con tu suscripción** | [Codex CLI](https://github.com/openai/codex) con la sesión iniciada. Experimental y bastante más lento: arranca un proceso nuevo en cada tarea. |
+
+Las claves se guardan cifradas con DPAPI, ligadas a tu usuario de Windows.
+
+## Uso
+
+| | |
+|---|---|
+| Abrir | **Ctrl+Mayús+Espacio**, o clic en el notch |
+| Hablar | **Ctrl+Alt+Espacio**, o el micro. Al callarte, se pone a ello |
+| Parar | **Esc dos veces**, **Ctrl+Alt+Q** o el botón rojo |
+| Repetir | **↑** para tus peticiones anteriores; la estrella guarda favoritas |
+| Cambiar de agente | **Ctrl+1**, **Ctrl+2**… |
+
+Todos los atajos globales se cambian en Ajustes. También puedes esconder el notch cuando no se usa, elegir el ritmo del cursor (turbo, normal o cine) y crear tus propios agentes con su nombre, color, voz y personalidad.
 
 ## Voz
 
-Todo funciona **en tu PC y gratis**, sin cuentas ni APIs:
+Todo en tu PC y gratis: [Piper](https://github.com/rhasspy/piper) para que te hablen y [whisper.cpp](https://github.com/ggml-org/whisper.cpp) para entenderte. Se descargan una vez desde *Ajustes → Voz* y se comprueban con SHA-256. Si prefieres voces de [ElevenLabs](https://elevenlabs.io), guarda tu clave en *Cuentas*; es de pago y el texto de las respuestas se envía a su servicio.
 
-| | Qué usa | Descarga (una vez, desde la app) |
-|---|---|---|
-| **Te hablan** | [Piper](https://github.com/rhasspy/piper): voces neuronales en español (España, México, Argentina), una por agente. | Piper ~22 MB + cada voz 60-115 MB |
-| **Te entienden** | [whisper.cpp](https://github.com/ggml-org/whisper.cpp): reconocimiento de voz de Whisper en local. Tu voz no sale de tu ordenador. | ~8 MB + modelo de 57 MB (rápido) o 181 MB (preciso) |
+## Seguridad: léelo
 
-**Opcional: ElevenLabs.** Si quieres voces todavía más naturales, guarda tu API key de [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) en *Ajustes → Cuentas*, elige «ElevenLabs» como motor de voz y asigna a cada agente una de las voces de tu cuenta. Es de pago (gasta créditos) y el texto de las respuestas se envía a ElevenLabs. Si falla (sin créditos o sin internet), siguen hablando con Piper y te avisa en el notch. El reconocimiento de tu voz sigue siendo local.
+Darle a una IA tu ratón y tu teclado tiene riesgos reales. Lo que hace la app, con independencia de lo que decida el modelo:
 
-Se instalan desde **Ajustes → Voz de los agentes / Hablarles** y la voz de cada agente se elige en **Mis agentes**. Mientras no instales Piper, se usa la voz de Windows. Los programas se descargan de sus *releases* oficiales y se comprueban con un SHA-256 fijado en el código; las voces y modelos, de HuggingFace, con el SHA-256 que publica HuggingFace.
+- **Pregunta antes de lo delicado.** Al ir a pulsar un botón de pagar, borrar, enviar o publicar, o Enter en un chat, se para y te pide permiso. Reconoce esos botones **por su nombre**: uno con un nombre raro, un icono sin texto o un idioma que no sea español, catalán o inglés se le puede escapar. En *Ajustes → Permisos* puedes pedir que pregunte siempre.
+- **No escribe en campos de contraseña.**
+- **No escribe a ciegas:** si el campo no coge el foco, no teclea nada y lo dice.
 
-Si Windows no deja usar el micrófono: *Configuración → Privacidad y seguridad → Micrófono → Permitir que las aplicaciones de escritorio accedan al micrófono*.
+Y lo que no puede garantizar:
+
+- **Se puede equivocar.** Revisa lo importante.
+- **Una web o un correo puede intentar engañarlo** con texto escrito para él. Tiene orden de tratar lo que lee como datos, pero eso no es infalible.
+- **Lo que hay en pantalla se envía** al proveedor del agente (Anthropic u OpenAI): el texto de las ventanas y, a veces, capturas.
+- Tus peticiones recientes y los pasos aprendidos se guardan sin cifrar en tu carpeta de usuario. Se borran desde Ajustes.
 
 ## Instalación
 
-Descarga `Clean-Assistant-Setup-x.y.z.exe` y ábrelo. El asistente te deja elegir la carpeta y crea accesos directos en el escritorio y en el menú Inicio. Se desinstala desde *Configuración → Aplicaciones*.
+Descarga `Clean-Assistant-Setup-x.y.z.exe` y ábrelo. No está firmado con un certificado de pago, así que Windows dirá «Windows protegió su PC»: pulsa **Más información → Ejecutar de todas formas**.
 
-> El instalador no está firmado con un certificado de pago, así que Windows SmartScreen mostrará «Windows protegió su PC». Pulsa **Más información → Ejecutar de todas formas**.
+Para generarlo en GitHub: **Actions → Instalador de Windows → Run workflow**. Marca «Publicar como release» si quieres un enlace de descarga fijo.
 
-Para generar el instalador en GitHub sin tener nada instalado: pestaña **Actions → Instalador de Windows → Run workflow**, y descarga el `.exe` desde los artefactos. Si subes una etiqueta `v*`, se publica además como *release*.
+## Limitaciones
+
+- Solo Windows 10 (2004 o posterior) y 11.
+- Un agente a la vez: hay un solo ratón y un solo teclado.
+- No puede usar ventanas abiertas como administrador, los avisos de UAC ni la pantalla de bloqueo.
+- Los juegos y algunas apps dibujan su propia interfaz sin exponer controles. Ahí trabaja con capturas y es más lento.
+- El notch y el cursor no salen en tus capturas ni grabaciones de pantalla (se puede cambiar en Ajustes).
 
 ## Desarrollo
 
-Requisitos: Windows 10 (2004 o posterior) u 11, y [Node.js 20+](https://nodejs.org).
+Hace falta Windows y [Node.js 22](https://nodejs.org).
 
 ```bash
 npm install
@@ -79,58 +108,22 @@ npm install
 npm start
 ```
 
-Para generar el instalador (`release/Clean-Assistant-Setup-x.y.z.exe`):
-
 ```bash
 npm run dist
 ```
 
-## Uso
-
-1. Abre **⋯ → Ajustes** y pega tu API key, o comprueba que Claude Code / Codex están instalados.
-2. Haz clic en el notch, elige agente (Clau, Chati o los tuyos) y modelo en la cabecera.
-3. Escribe lo que quieres y pulsa Enter. Puedes recoger el notch: seguirás viendo qué hace.
-4. Para pararlo: el botón ■ del notch, **Detener** en el chat o el atajo global **Ctrl+Alt+Q** (configurable). También desde el icono de la bandeja.
-
-## Seguridad: léelo
-
-Darle a una IA el control de tu ratón y tu teclado tiene riesgos reales:
-
-- **Puede equivocarse**: hacer clic donde no toca, escribir en la ventana equivocada o tardar. Cada paso es una captura más una llamada al modelo (unos segundos por paso).
-- **Inyección de instrucciones**: una web o un correo puede contener texto pensado para engañar al agente. El prompt le ordena tratar lo que hay en pantalla como datos, no como órdenes, pero eso no es infalible.
-- Por eso el agente tiene orden de **parar y preguntarte** antes de comprar, enviar mensajes, borrar o cambiar ajustes de cuentas, y de **no escribir nunca contraseñas ni datos de tarjeta**.
-- Por defecto trabaja en modo **autónomo** (más cómodo). En **Ajustes → Seguridad** puedes hacer que te pida permiso antes de escribir o pulsar teclas, o antes de cada acción.
-- Si OpenAI marca una acción como sensible (`pending_safety_checks`), la app **siempre** te pide confirmación.
-- Mientras trabaja, **no toques el ratón**: hay un solo puntero real. Con «Devolverte el ratón» activado, tu puntero vuelve a su sitio después de cada clic del agente, pero si lo mueves a la vez os estorbaréis.
-- Las capturas de pantalla se envían al proveedor del agente (Anthropic u OpenAI). No lo uses con información que no quieras compartir con ellos.
-
-## Cómo funciona
+`npm test` pasa las pruebas unitarias. El flujo **Probar en Windows** compila el ayudante nativo, lo prueba con el Bloc de notas y Edge, y maneja la app completa con un Claude simulado.
 
 ```
-src/
-  main/
-    main.ts            Ventanas (widget + capa), bandeja, IPC, atajo global de parada
-    desktop.ts         Acciones normalizadas → animación del cursor + entrada real + confirmaciones
-    input/             Helper Win32 (SendInput) en C# compilado por PowerShell: sin módulos nativos
-    screen-capture.ts  Capturas (desktopCapturer), escalado y conversión de coordenadas (DPI)
-    settings.ts        Ajustes en JSON y claves cifradas con safeStorage
-    agents/
-      anthropic.ts     Bucle con el toolset computer_toolset_20260801 de Claude
-      openai.ts        Bucle con la herramienta computer de la Responses API
-      cli.ts           Claude Code / Codex CLI + servidor HTTP local para el puente MCP
-      runner.ts        Una tarea a la vez, parada, historial por agente
-  mcp-bridge/          Servidor MCP por stdio que reenvía las herramientas a la app
-  renderer/widget/     Interfaz del chat (TypeScript sin framework)
-  renderer/overlay/    Cursor del agente, ondas de clic y teclado digital
+native/Helper.cs        Ratón, teclado, ventanas, controles y capturas (C#, sin dependencias)
+src/main/
+  desktop.ts            Ejecuta los planes: esperas, permisos, cursor y observación
+  engine/               Mini-lenguaje de pasos, búsqueda por nombre, vía rápida y memoria
+  agents/               Claude (sesión y API), OpenAI, Codex
+  notch.ts              La ventana del notch
+src/renderer/widget/    Interfaz del notch
+src/renderer/overlay/   Cursor del agente y teclado en pantalla
+scripts/dev/            Banco de pruebas para Linux (solo desarrollo)
 ```
 
-- Las capturas se reducen a 1568 px de lado mayor (configurable) y las coordenadas del modelo se convierten a píxeles físicos, así que funciona con escalado de Windows al 125 %, 150 %, etc.
-- La capa del cursor deja pasar los clics y se excluye de las capturas (`WDA_EXCLUDEFROMCAPTURE`), así que el agente no ve su propio cursor. El chat sí aparece en las capturas a propósito, para que el agente no haga clic encima.
-
-## Limitaciones conocidas
-
-- **Solo Windows.** El notch está siempre en la pantalla principal.
-- El notch tapa una franja pequeña arriba en el centro (donde a veces están las pestañas del navegador). El agente lo ve en sus capturas y lo esquiva, pero si una pestaña queda justo debajo, tendrá que usar atajos de teclado.
-- **Un agente a la vez**: dos agentes con un solo ratón real se pelearían.
-- Las apps que se ejecutan como administrador no aceptan clics de una app sin privilegios (lo impide Windows). Tampoco funciona sobre la pantalla de bloqueo ni sobre los avisos de UAC.
-- Las mascotas son diseños propios **inspirados** en los logos, no los logos oficiales (son marcas registradas). Si es para tu uso personal, puedes subir el icono que quieras en el editor de cada agente.
+Las mascotas son diseños propios inspirados en los logos, no los logos oficiales.
